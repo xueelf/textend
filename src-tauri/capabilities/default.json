@@ -9,10 +9,15 @@
     "fs:allow-read-text-file",
     {
       "identifier": "fs:allow-read-text-file",
-      "allow": [{ "path": "$HOME/**" }]
+      "allow": [
+        {
+          "path": "$HOME/**"
+        }
+      ]
     },
     "fs:allow-write-text-file",
     "fs:default",
+    "process:default",
     "store:default"
   ]
 }

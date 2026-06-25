@@ -1,3 +1,4 @@
+import { HotkeysProvider } from '@/components/HotkeysProvider';
 import { Editor } from '@/views/Editor';
 import { StatusBar } from '@/views/StatusBar';
 
@@ -5,10 +6,14 @@ import './App.css';
 
 function App() {
   return (
-    <>
-      <Editor />
-      <StatusBar />
-    </>
+    <HotkeysProvider>
+      <main>
+        <Editor />
+      </main>
+      <footer>
+        <StatusBar />
+      </footer>
+    </HotkeysProvider>
   );
 }
 

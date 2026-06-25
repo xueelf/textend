@@ -48,5 +48,5 @@ export function Editor() {
     }
   }, []);
 
-  return <main ref={editorRef} class="editor" />;
+  return <div ref={editorRef} class="editor" />;
 }

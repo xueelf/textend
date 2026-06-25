@@ -1,5 +1,5 @@
 @import './styles/editor.css';
-@import './styles/statusbar.css';
+@import './styles/status-bar.css';
 
 html,
 body {
@@ -12,6 +12,14 @@ body {
   height: 100vh;
   display: flex;
   flex-direction: column;
+
+  main {
+    flex: 1;
+  }
+
+  footer {
+    z-index: 1;
+  }
 }
 
 .icon {

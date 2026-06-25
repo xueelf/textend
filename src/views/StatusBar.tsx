@@ -14,12 +14,12 @@ export function StatusBar() {
   }
 
   return (
-    <footer class="status-bar" onMouseDown={handleMouseDown}>
+    <div class="status-bar" onMouseDown={handleMouseDown}>
       {path && <span class="status-bar__path">{path}</span>}
       <span class="status-bar__spacer" />
       <span class="status-bar__item">{cursorText}</span>
       <span class="status-bar__item">{lineEnding}</span>
       <span class="status-bar__item">{encoding}</span>
-    </footer>
+    </div>
   );
 }

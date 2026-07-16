@@ -1,2 +1,3 @@
+export * from './useDatabase';
 export * from './useEditor';
-export { useHotkeys } from './useHotkeys';
+export * from './useHotkeys';

@@ -1,28 +1,48 @@
-import { signal } from '@preact/signals';
+import { EditorState } from '@codemirror/state';
+import { type ReadonlySignal, computed, signal } from '@preact/signals';
 
-export type LineEnding = 'LF' | 'CRLF';
+import { getFilename } from '@/utils/format';
 
-export interface EditorStatus {
+export interface Buffer {
+  id: string;
   path: string | null;
-  line: number;
-  column: number;
-  encoding: string;
-  lineEnding: LineEnding;
+  state: EditorState;
+  baseline: string;
+  mtime: number | null;
+  size: number | null;
+  createdAt: number;
 }
 
-export const editorStatus = signal<EditorStatus>({
-  path: null,
-  line: 1,
-  column: 1,
-  encoding: 'UTF-8',
-  lineEnding: 'LF',
-});
+export interface Tab {
+  id: string;
+  name: string;
+  isModified: boolean;
+}
 
-/**
- * 合并更新 editorStatus。
- *
- * @param partial - 要更新的字段
- */
-export function setEditorStatus(partial: Partial<EditorStatus>) {
-  editorStatus.value = { ...editorStatus.value, ...partial };
+export const buffers = signal<Buffer[]>([]);
+export const activeTabId = signal<string | null>(null);
+export const tabs: ReadonlySignal<Tab[]> = computed(() =>
+  buffers.value.map(buffer => ({
+    id: buffer.id,
+    name: buffer.path ? getFilename(buffer.path) : 'Untitled',
+    isModified: buffer.state.doc.toString() !== buffer.baseline,
+  })),
+);
+
+export function addBuffer(buffer: Buffer) {
+  buffers.value = [...buffers.value, buffer];
+}
+
+export function updateBuffer(id: string, changes: Partial<Buffer>) {
+  buffers.value = buffers.value.map(buffer =>
+    buffer.id === id ? { ...buffer, ...changes } : buffer,
+  );
+}
+
+export function removeBuffer(id: string) {
+  buffers.value = buffers.value.filter(buffer => buffer.id !== id);
+}
+
+export function activateBuffer(id: string | null) {
+  activeTabId.value = id;
 }

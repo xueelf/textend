@@ -16,3 +16,15 @@ export function formatBytes(bytes: number): string {
   }
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
+
+/**
+ * 从文件路径中提取文件名。
+ *
+ * @param path - 文件路径
+ * @returns 文件名
+ */
+export function getFilename(path: string): string {
+  const segments = path.split(/[/\\]/);
+
+  return segments.at(-1) ?? 'Untitled';
+}

@@ -6,7 +6,6 @@
   "permissions": [
     "core:default",
     "dialog:default",
-    "fs:allow-read-text-file",
     {
       "identifier": "fs:allow-read-text-file",
       "allow": [
@@ -15,9 +14,21 @@
         }
       ]
     },
-    "fs:allow-write-text-file",
-    "fs:default",
-    "process:default",
-    "store:default"
+    {
+      "identifier": "fs:allow-stat",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        }
+      ]
+    },
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        }
+      ]
+    }
   ]
 }

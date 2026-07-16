@@ -7,6 +7,7 @@ export default defineConfig(
   tseslint.configs.recommended,
   {
     rules: {
+      '@typescript-eslint/no-namespace': 'off',
       curly: 'error',
       'no-var': 'error',
       'prefer-const': 'error',

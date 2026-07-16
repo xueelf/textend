@@ -1,18 +1,12 @@
-import { HotkeysProvider } from '@/components/HotkeysProvider';
-import { Editor } from '@/views/Editor';
-import { StatusBar } from '@/views/StatusBar';
+import { HotkeysProvider } from '@/components/hotkeys-provider';
+import { Workspace } from '@/views/Workspace';
 
 import './App.css';
 
 function App() {
   return (
     <HotkeysProvider>
-      <main>
-        <Editor />
-      </main>
-      <footer>
-        <StatusBar />
-      </footer>
+      <Workspace />
     </HotkeysProvider>
   );
 }

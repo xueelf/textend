@@ -1,6 +1,3 @@
-@import './styles/editor.css';
-@import './styles/status-bar.css';
-
 html,
 body {
   margin: 0;
@@ -10,27 +7,4 @@ body {
 
 #app {
   height: 100vh;
-  display: flex;
-  flex-direction: column;
-
-  main {
-    flex: 1;
-  }
-
-  footer {
-    z-index: 1;
-  }
-}
-
-.icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.icon svg {
-  width: 100%;
-  height: 100%;
-  display: block;
 }

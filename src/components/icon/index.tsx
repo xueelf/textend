@@ -1,9 +1,11 @@
+import './index.css';
+
 interface IconProps {
   svg: string;
   size?: number;
 }
 
-export function Icon({ svg, size = 16 }: IconProps) {
+export default function Icon({ svg, size = 16 }: IconProps) {
   return (
     <i
       class="icon"

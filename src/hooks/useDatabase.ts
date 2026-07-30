@@ -1,5 +1,10 @@
 const DATABASE_NAME = 'textend';
 
+interface DatabaseRecord {
+  id: IDBValidKey;
+}
+
+// 打开数据库，升级时创建缺少的 object store。
 function openDatabase(version?: number, name?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, version);
@@ -15,10 +20,12 @@ function openDatabase(version?: number, name?: string): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () =>
+      reject(request.error ?? new Error('Failed to open database'));
   });
 }
 
+// 复用数据库连接，object store 不存在时升级版本后重开。
 async function connect(name: string): Promise<IDBDatabase> {
   const instance = useDatabase.instance;
 
@@ -41,34 +48,55 @@ async function connect(name: string): Promise<IDBDatabase> {
   return database;
 }
 
+// transaction 提交成功后再返回结果。
 async function execute<T>(
   name: string,
   mode: IDBTransactionMode,
-  operation: (store: IDBObjectStore) => IDBRequest,
+  operation: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const database = await connect(name);
   const transaction = database.transaction(name, mode);
   const request = operation(transaction.objectStore(name));
 
   return new Promise<T>((resolve, reject) => {
+    const rejectTransaction = () =>
+      reject(
+        transaction.error ??
+          request.error ??
+          new Error('Database transaction failed'),
+      );
+
     transaction.oncomplete = () => resolve(request.result);
-    transaction.onerror = () => reject(transaction.error ?? request.error);
-    transaction.onabort = () => reject(transaction.error ?? request.error);
+    transaction.onerror = rejectTransaction;
+    transaction.onabort = rejectTransaction;
   });
 }
 
-export function useDatabase(name: string) {
+/**
+ * 访问指定 object store。
+ *
+ * @param name - 非空的 object store 名称
+ * @returns 数据读写方法
+ */
+export function useDatabase<RecordType extends DatabaseRecord>(name: string) {
   return {
-    get: <T>(key: IDBValidKey) =>
-      execute<T | null>(name, 'readonly', store => store.get(key)).then(
-        result => result ?? null,
-      ),
-    put: <T>(value: T) =>
+    get: async (key: IDBValidKey): Promise<RecordType | null> => {
+      const result = await execute<RecordType | undefined>(
+        name,
+        'readonly',
+        store => store.get(key),
+      );
+
+      return result ?? null;
+    },
+    put: (value: RecordType) =>
       execute<IDBValidKey>(name, 'readwrite', store => store.put(value)),
-    delete: (key: IDBValidKey) =>
-      execute<void>(name, 'readwrite', store => store.delete(key)),
-    getAll: <T>() => execute<T[]>(name, 'readonly', store => store.getAll()),
-    clear: () => execute<void>(name, 'readwrite', store => store.clear()),
+    delete: (key: IDBValidKey): Promise<void> =>
+      execute<undefined>(name, 'readwrite', store => store.delete(key)),
+    getAll: () =>
+      execute<RecordType[]>(name, 'readonly', store => store.getAll()),
+    clear: (): Promise<void> =>
+      execute<undefined>(name, 'readwrite', store => store.clear()),
   };
 }
 

@@ -1,9 +1,10 @@
 import { type Extension, EditorState } from '@codemirror/state';
-import { computed } from '@preact/signals';
+import { batch, computed } from '@preact/signals';
 import { readTextFile, stat } from '@tauri-apps/plugin-fs';
 import { EditorView, minimalSetup } from 'codemirror';
 
 import { gutter } from '@/extensions/gutter';
+import { lineEndings } from '@/extensions/line-endings';
 import { snapshot } from '@/extensions/snapshot';
 import { useDatabase } from '@/hooks/useDatabase';
 import {
@@ -13,6 +14,7 @@ import {
   addBuffer,
   buffers,
   removeBuffer,
+  setDirtyFlag,
   tabs,
   updateBuffer,
 } from '@/stores/editor';
@@ -24,28 +26,26 @@ import {
   writeFile,
 } from '@/utils/file';
 
-type LineEnding = 'LF' | 'CRLF';
-
 interface Status {
   path: string | null;
   line: number;
   column: number;
   encoding: string;
-  lineEnding: LineEnding;
+  lineEnding: ReturnType<typeof lineEndings.getStatus>;
 }
 
 interface PersistedBuffer {
   id: string;
   path: string | null;
-  data?: string;
+  data: string;
   baseline: string;
+  fallbackLineEnding: ReturnType<typeof lineEndings.getFallback>;
   mtime: number | null;
   size: number | null;
-  state?: unknown;
   createdAt: number;
 }
 
-const db = useDatabase('buffers');
+const db = useDatabase<PersistedBuffer>('buffers');
 const pendingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingSavePromises = new Map<string, Promise<void>>();
 
@@ -69,13 +69,14 @@ const status = computed<Status>(() => {
     line: line.number,
     column: position - line.from + 1,
     encoding: 'UTF-8',
-    lineEnding: buffer.state.doc.toString().includes('\r\n') ? 'CRLF' : 'LF',
+    lineEnding: lineEndings.getStatus(buffer.state),
   };
 });
 
 /** 编辑器扩展 */
 export const EDITOR_EXTENSIONS: Extension[] = [
   gutter,
+  lineEndings,
   minimalSetup,
   snapshot({
     onUpdate: (view, docChanged) => {
@@ -84,17 +85,26 @@ export const EDITOR_EXTENSIONS: Extension[] = [
       if (!id) {
         throw new Error('Editor updated without active buffer');
       }
-      updateBuffer(id, { state: view.state });
+      const buffer = buffers.peek().find(buffer => buffer.id === id);
+
+      if (!buffer) {
+        throw new Error(`Buffer ${id} not found`);
+      }
+      batch(() => {
+        updateBuffer(id, { state: view.state });
+
+        if (docChanged) {
+          setDirtyFlag(
+            id,
+            lineEndings.serialize(view.state) !== buffer.baseline,
+          );
+        }
+      });
 
       if (!docChanged) {
         return;
       }
-      const buffer = buffers.value.find(buffer => buffer.id === id);
-
-      if (!buffer) {
-        return;
-      }
-      scheduleBufferSave(buffer);
+      scheduleBufferSave(id);
     },
   }),
 ];
@@ -117,16 +127,26 @@ function setState(state: EditorState) {
   getView(false)?.setState(state);
 }
 
+// 从原始文本创建带逐行换行信息的 EditorState。
+function createEditorState(
+  data = '',
+  fallbackLineEnding: ReturnType<typeof lineEndings.getFallback> | null = null,
+) {
+  const parsed = lineEndings.parse(data, fallbackLineEnding);
+
+  return EditorState.create({
+    doc: parsed.doc,
+    extensions: [EDITOR_EXTENSIONS, parsed.extension],
+  });
+}
+
 // 新建标签页。path 存在时读取磁盘文件创建，否则创建空白标签页。
 async function openTab(path: string | null = null) {
   const id = crypto.randomUUID();
   const buffer: Buffer = {
     id,
     path,
-    state: EditorState.create({
-      doc: '',
-      extensions: EDITOR_EXTENSIONS,
-    }),
+    state: createEditorState(),
     baseline: '',
     mtime: null,
     size: null,
@@ -137,16 +157,13 @@ async function openTab(path: string | null = null) {
     const data = await readTextFile(path);
     const fileStat = await stat(path);
 
-    buffer.state = EditorState.create({
-      doc: data,
-      extensions: EDITOR_EXTENSIONS,
-    });
+    buffer.state = createEditorState(data);
     buffer.baseline = data;
     buffer.mtime = fileStat.mtime?.getTime() ?? null;
     buffer.size = fileStat.size ?? null;
   }
 
-  addBuffer(buffer);
+  addBuffer(buffer, false);
   activateBuffer(id);
 
   setState(buffer.state);
@@ -157,8 +174,9 @@ async function persistBuffer(buffer: Buffer) {
   await db.put({
     id: buffer.id,
     path: buffer.path,
-    data: buffer.state.doc.toString(),
+    data: lineEndings.serialize(buffer.state),
     baseline: buffer.baseline,
+    fallbackLineEnding: lineEndings.getFallback(buffer.state),
     mtime: buffer.mtime,
     size: buffer.size,
     createdAt: buffer.createdAt,
@@ -187,17 +205,28 @@ function saveBuffer(buffer: Buffer): Promise<void> {
   return next;
 }
 
-function scheduleBufferSave(buffer: Buffer) {
-  const timer = pendingSaveTimers.get(buffer.id);
+// 取消还没开始的 session 保存。
+function cancelScheduledBufferSave(id: string) {
+  const timer = pendingSaveTimers.get(id);
 
   if (timer) {
     clearTimeout(timer);
+    pendingSaveTimers.delete(id);
   }
+}
+
+// 连续编辑时只保存最新的 buffer。
+function scheduleBufferSave(id: string) {
+  cancelScheduledBufferSave(id);
   pendingSaveTimers.set(
-    buffer.id,
+    id,
     setTimeout(() => {
-      pendingSaveTimers.delete(buffer.id);
-      void saveBuffer(buffer);
+      pendingSaveTimers.delete(id);
+      const buffer = buffers.peek().find(buffer => buffer.id === id);
+
+      if (buffer) {
+        void saveBuffer(buffer);
+      }
     }, 250),
   );
 }
@@ -212,25 +241,18 @@ async function flushBufferSaves() {
 }
 
 export async function restoreBuffers() {
-  const records = await db.getAll<PersistedBuffer>();
+  const records = await db.getAll();
 
   records.sort((prev, next) => prev.createdAt - next.createdAt);
 
   for (const record of records) {
-    const legacyState = record.state
-      ? EditorState.fromJSON(record.state, {
-          extensions: EDITOR_EXTENSIONS,
-        })
-      : null;
-    const data = record.data ?? legacyState?.doc.toString() ?? '';
-    let documentData = data;
+    let documentData = record.data;
     let baseline = record.baseline;
+    let fallbackLineEnding: ReturnType<typeof lineEndings.getFallback> | null =
+      record.fallbackLineEnding;
     let mtime = record.mtime;
     let size = record.size;
-    let state = EditorState.create({
-      doc: documentData,
-      extensions: EDITOR_EXTENSIONS,
-    });
+    let state = createEditorState(documentData, fallbackLineEnding);
 
     if (record.path) {
       const buffer: Buffer = {
@@ -249,6 +271,7 @@ export async function restoreBuffers() {
         if (changed !== null && documentData === record.baseline) {
           documentData = changed;
           baseline = changed;
+          fallbackLineEnding = null;
         }
         const fileStat = await stat(record.path);
         mtime = fileStat.mtime?.getTime() ?? null;
@@ -258,21 +281,21 @@ export async function restoreBuffers() {
         mtime = null;
         size = null;
       }
-      state = EditorState.create({
-        doc: documentData,
-        extensions: EDITOR_EXTENSIONS,
-      });
+      state = createEditorState(documentData, fallbackLineEnding);
     }
 
-    addBuffer({
-      id: record.id,
-      path: record.path,
-      state,
-      baseline,
-      mtime,
-      size,
-      createdAt: record.createdAt,
-    });
+    addBuffer(
+      {
+        id: record.id,
+        path: record.path,
+        state,
+        baseline,
+        mtime,
+        size,
+        createdAt: record.createdAt,
+      },
+      documentData !== baseline,
+    );
   }
 
   if (buffers.value.length > 0) {
@@ -292,6 +315,8 @@ async function closeTab(id: string | null = activeTabId.value) {
   if (!id) {
     return;
   }
+  cancelScheduledBufferSave(id);
+  await pendingSavePromises.get(id)?.catch(() => undefined);
   await db.delete(id);
   removeBuffer(id);
 
@@ -344,7 +369,7 @@ async function saveFile() {
   if (!buffer) {
     return;
   }
-  const data = buffer.state.doc.toString();
+  const data = lineEndings.serialize(buffer.state);
   let filePath = buffer.path;
 
   if (!filePath) {
@@ -357,19 +382,28 @@ async function saveFile() {
 
   await writeFile(filePath, data);
   const fileStat = await stat(filePath);
+  const currentBuffer = buffers
+    .peek()
+    .find(currentBuffer => currentBuffer.id === id);
 
-  updateBuffer(id, {
+  if (!currentBuffer) {
+    throw new Error(`Buffer ${id} not found`);
+  }
+  const changes = {
     path: filePath,
     baseline: data,
     mtime: fileStat.mtime?.getTime() ?? null,
     size: fileStat.size ?? null,
+  };
+
+  batch(() => {
+    updateBuffer(id, changes);
+    setDirtyFlag(id, lineEndings.serialize(currentBuffer.state) !== data);
   });
+  cancelScheduledBufferSave(id);
   await saveBuffer({
-    ...buffer,
-    path: filePath,
-    baseline: data,
-    mtime: fileStat.mtime?.getTime() ?? null,
-    size: fileStat.size ?? null,
+    ...currentBuffer,
+    ...changes,
   });
 }
 
@@ -379,17 +413,17 @@ export function useEditor() {
     if (useEditor.view) {
       throw new Error('Editor already initialized');
     }
-    useEditor.view = new EditorView({
-      extensions: EDITOR_EXTENSIONS,
-      parent: container,
-    });
     const buffer = buffers.value.find(
       buffer => buffer.id === activeTabId.value,
     );
 
-    if (buffer) {
-      useEditor.view.setState(buffer.state);
+    if (!buffer) {
+      throw new Error('Editor initialized without active buffer');
     }
+    useEditor.view = new EditorView({
+      state: buffer.state,
+      parent: container,
+    });
   }
 
   function destroy() {

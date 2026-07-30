@@ -13,6 +13,9 @@ interface SnapshotConfig {
  */
 export function snapshot(config: SnapshotConfig = {}): Extension {
   return EditorView.updateListener.of(update => {
+    if (update.transactions.length === 0) {
+      return;
+    }
     config.onUpdate?.(update.view, update.docChanged);
   });
 }

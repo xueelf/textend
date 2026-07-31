@@ -3,12 +3,14 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "bun ./index.html --port=1420",
     "build": "tsc && bun build ./index.html --outdir dist --minify",
-    "tauri": "tauri",
-    "format": "prettier 'src/**/*.{ts,tsx}' --write",
-    "lint": "eslint 'src/**/*.{ts,tsx}'",
+    "dev": "bun ./index.html --port=1420",
+    "format": "prettier \"**/*.{css,html,json,ts,tsx,yaml,yml}\" --write",
+    "format:check": "prettier \"**/*.{css,html,json,ts,tsx,yaml,yml}\" --check",
+    "lint": "eslint --cache",
+    "lint:fix": "eslint --fix --cache",
     "prepare": "husky",
+    "tauri": "tauri",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 dist-ssr/
+.eslintcache
 *.local
 
 # Rust / Tauri
@@ -12,3 +13,8 @@ src-tauri/gen/schemas/
 
 # OS
 .DS_Store
+
+# Editors
+.idea/
+.vscode/
+.zed/

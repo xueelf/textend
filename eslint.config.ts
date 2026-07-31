@@ -1,8 +1,9 @@
 import eslint from '@eslint/js';
-import { defineConfig } from 'eslint/config';
+import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
+  globalIgnores(['dist/', 'src-tauri/gen/', 'src-tauri/target/']),
   eslint.configs.recommended,
   tseslint.configs.recommended,
   {

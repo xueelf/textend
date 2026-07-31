@@ -4,8 +4,8 @@ interface DatabaseRecord {
   id: IDBValidKey;
 }
 
-// 打开数据库，升级时创建缺少的 object store。
-function openDatabase(version?: number, name?: string): Promise<IDBDatabase> {
+// 打开 IndexedDB，建库或升级时补上对象存储
+function openDatabase(name: string, version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, version);
 
@@ -25,7 +25,7 @@ function openDatabase(version?: number, name?: string): Promise<IDBDatabase> {
   });
 }
 
-// 复用数据库连接，object store 不存在时升级版本后重开。
+// 复用 IndexedDB 连接，对象存储不存在时升级版本随后重开
 async function connect(name: string): Promise<IDBDatabase> {
   const instance = useDatabase.instance;
 
@@ -33,7 +33,7 @@ async function connect(name: string): Promise<IDBDatabase> {
     return instance;
   }
 
-  const currentDatabase = instance ?? (await openDatabase());
+  const currentDatabase = instance ?? (await openDatabase(name));
 
   if (currentDatabase.objectStoreNames.contains(name)) {
     useDatabase.instance = currentDatabase;
@@ -42,13 +42,13 @@ async function connect(name: string): Promise<IDBDatabase> {
 
   const version = Math.max(Date.now(), currentDatabase.version + 1);
   currentDatabase.close();
-  const database = await openDatabase(version, name);
+  const database = await openDatabase(name, version);
 
   useDatabase.instance = database;
   return database;
 }
 
-// transaction 提交成功后再返回结果。
+// 事务提交成功后再返回结果
 async function execute<T>(
   name: string,
   mode: IDBTransactionMode,
@@ -73,9 +73,9 @@ async function execute<T>(
 }
 
 /**
- * 访问指定 object store。
+ * 访问指定对象存储。
  *
- * @param name - 非空的 object store 名称
+ * @param name - 非空的对象存储名称
  * @returns 数据读写方法
  */
 export function useDatabase<RecordType extends DatabaseRecord>(name: string) {

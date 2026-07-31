@@ -1,27 +1,5 @@
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { readTextFile, stat, writeTextFile } from '@tauri-apps/plugin-fs';
-
-import { type Buffer } from '@/stores/editor';
-
-/**
- * 检查 buffer 对应的磁盘文件是否发生变化。
- *
- * @param buffer - 当前文件 buffer
- * @returns 文件变更时返回新内容，未变更时返回 null
- */
-export async function checkFileChanged(buffer: Buffer): Promise<string | null> {
-  if (!buffer.path) {
-    return null;
-  }
-  const fileStat = await stat(buffer.path);
-  const currentMtime = fileStat.mtime?.getTime() ?? null;
-  const currentSize = fileStat.size ?? null;
-
-  if (currentMtime !== buffer.mtime || currentSize !== buffer.size) {
-    return await readTextFile(buffer.path);
-  }
-  return null;
-}
+import { writeTextFile } from '@tauri-apps/plugin-fs';
 
 /**
  * 弹出系统文件选择器。

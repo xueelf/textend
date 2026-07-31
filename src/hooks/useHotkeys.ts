@@ -1,6 +1,6 @@
 import { useContext, useEffect } from 'preact/hooks';
 
-import { HotkeysContext } from '@/components/hotkeys-context';
+import { HotkeysContext } from '@/components/hotkeys-provider';
 
 /**
  * 注册组件生命周期内的全局快捷键。

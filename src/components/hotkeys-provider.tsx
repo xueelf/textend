@@ -1,17 +1,26 @@
-import { type ComponentChildren } from 'preact';
+import { type ComponentChildren, createContext } from 'preact';
 import { useEffect } from 'preact/hooks';
 
-import {
-  type HotkeyHandler,
-  type HotkeysContextValue,
-  HotkeysContext,
-} from '@/components/hotkeys-context';
+type HotkeyHandler = (event: KeyboardEvent) => void;
+
+interface HotkeysContextValue {
+  register: (hotkey: string, handler: HotkeyHandler) => () => void;
+}
 
 interface HotkeysProviderProps {
   children: ComponentChildren;
 }
 
+export const HotkeysContext = createContext<HotkeysContextValue | null>(null);
+
+const commandModifierNames = ['mod', 'cmd', 'meta'];
+const ignoredKeys = ['Unidentified', 'Control', 'Alt', 'Shift', 'Meta'];
 const registry = new Map<string, HotkeyHandler>();
+
+// 单字符按键统一为小写。
+function normalizeKey(key: string) {
+  return key.length === 1 ? key.toLowerCase() : key;
+}
 
 function normalize(hotkey: string): string {
   const parts = hotkey.split('-');
@@ -19,7 +28,7 @@ function normalize(hotkey: string): string {
   const modifiers = new Set(parts.map(part => part.toLowerCase()));
   const normalizedModifiers: string[] = [];
 
-  if (modifiers.has('mod') || modifiers.has('cmd') || modifiers.has('meta')) {
+  if (commandModifierNames.some(name => modifiers.has(name))) {
     normalizedModifiers.push('Mod');
   }
   if (modifiers.has('alt')) {
@@ -28,21 +37,14 @@ function normalize(hotkey: string): string {
   if (modifiers.has('shift')) {
     normalizedModifiers.push('Shift');
   }
-  normalizedModifiers.push(key.length === 1 ? key.toLowerCase() : key);
+  normalizedModifiers.push(normalizeKey(key));
   return normalizedModifiers.join('-');
 }
 
 function getHotkey(event: KeyboardEvent): string | null {
   const { key, ctrlKey, altKey, metaKey, shiftKey } = event;
 
-  if (
-    !key ||
-    key === 'Unidentified' ||
-    key === 'Control' ||
-    key === 'Alt' ||
-    key === 'Shift' ||
-    key === 'Meta'
-  ) {
+  if (!key || ignoredKeys.includes(key)) {
     return null;
   }
   const modifiers: string[] = [];
@@ -56,7 +58,7 @@ function getHotkey(event: KeyboardEvent): string | null {
   if (shiftKey) {
     modifiers.push('Shift');
   }
-  modifiers.push(key.length === 1 ? key.toLowerCase() : key);
+  modifiers.push(normalizeKey(key));
   return modifiers.join('-');
 }
 
@@ -73,12 +75,17 @@ function register(hotkey: string, handler: HotkeyHandler): () => void {
 
 function handleKeyDown(event: KeyboardEvent) {
   const hotkey = getHotkey(event);
-  const handler = hotkey ? registry.get(hotkey) : null;
 
-  if (handler) {
-    event.preventDefault();
-    handler(event);
+  if (!hotkey) {
+    return;
   }
+  const handler = registry.get(hotkey);
+
+  if (!handler) {
+    return;
+  }
+  event.preventDefault();
+  handler(event);
 }
 
 export function HotkeysProvider({ children }: HotkeysProviderProps) {

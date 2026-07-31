@@ -1,7 +1,5 @@
-import { useEffect } from 'preact/hooks';
-
 import { Editor } from '@/components/editor';
-import { saveAllBuffers, useEditor, useHotkeys } from '@/hooks';
+import { useEditor, useHotkeys } from '@/hooks';
 
 export function Workspace() {
   const { openTab, closeTab, openFile, saveFile } = useEditor();
@@ -10,11 +8,6 @@ export function Workspace() {
   useHotkeys('Mod-t', () => openTab());
   useHotkeys('Mod-o', async () => await openFile());
   useHotkeys('Mod-s', async () => await saveFile());
-
-  useEffect(() => {
-    window.addEventListener('beforeunload', saveAllBuffers);
-    return () => window.removeEventListener('beforeunload', saveAllBuffers);
-  }, []);
 
   return <Editor />;
 }

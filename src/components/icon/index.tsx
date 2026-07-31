@@ -5,7 +5,7 @@ interface IconProps {
   size?: number;
 }
 
-export default function Icon({ svg, size = 16 }: IconProps) {
+export function Icon({ svg, size = 16 }: IconProps) {
   return (
     <i
       class="icon"

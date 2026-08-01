@@ -1,5 +1,6 @@
 import { type Extension, EditorState } from '@codemirror/state';
 import { batch, computed } from '@preact/signals';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message } from '@tauri-apps/plugin-dialog';
 import { readTextFile, stat } from '@tauri-apps/plugin-fs';
 import { EditorView, minimalSetup } from 'codemirror';
@@ -47,6 +48,10 @@ const db = useDatabase<PersistedBuffer>('buffers');
 const pendingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const pendingSavePromises = new Map<string, Promise<void>>();
 
+/*
+ * https://github.com/tauri-apps/tauri/issues/3125
+ * TODO: Tauri 暴露 isDocumentEdited 后，根据 dirtyFlags 同步 macOS 窗口红点。
+ */
 const status = computed<Status>(() => {
   const buffer = buffers.value.find(buffer => buffer.id === activeTabId.value);
 
@@ -72,7 +77,7 @@ const status = computed<Status>(() => {
 });
 
 /** 编辑器扩展 */
-export const EDITOR_EXTENSIONS: Extension[] = [
+const EDITOR_EXTENSIONS: Extension[] = [
   gutter,
   lineEndings,
   minimalSetup,
@@ -156,6 +161,12 @@ function isPristineBlank(buffer: Buffer) {
 
 // 打开文件或新建空白标签。
 async function openTab(path: string | null = null) {
+  const activeBuffer =
+    buffers.peek().find(buffer => buffer.id === activeTabId.peek()) ?? null;
+
+  if (!path && activeBuffer && isPristineBlank(activeBuffer)) {
+    return;
+  }
   const existingBuffer = path
     ? (buffers.peek().find(buffer => buffer.path === path) ?? null)
     : null;
@@ -165,13 +176,10 @@ async function openTab(path: string | null = null) {
     return;
   }
 
-  const reusableBufferId = path
-    ? (buffers
-        .peek()
-        .find(
-          buffer => buffer.id === activeTabId.peek() && isPristineBlank(buffer),
-        )?.id ?? null)
-    : null;
+  const reusableBufferId =
+    path && activeBuffer && isPristineBlank(activeBuffer)
+      ? activeBuffer.id
+      : null;
   const data = path ? await readTextFile(path) : '';
   const fileStat = path ? await stat(path) : null;
   const reusableBuffer = reusableBufferId
@@ -260,9 +268,11 @@ function cancelScheduledBufferSave(id: string) {
   }
 }
 
-// 连续编辑时只保存最新的 buffer。
+// 连续编辑期间按固定间隔保存最新 buffer。
 function scheduleBufferSave(id: string) {
-  cancelScheduledBufferSave(id);
+  if (pendingSaveTimers.has(id)) {
+    return;
+  }
   pendingSaveTimers.set(
     id,
     setTimeout(async () => {
@@ -278,6 +288,20 @@ function scheduleBufferSave(id: string) {
         // 后续编辑会再次保存最新内容。
       }
     }, 250),
+  );
+}
+
+/**
+ * 立即保存所有 buffer。
+ *
+ * @returns - 所有 session 写入完成后的 Promise
+ */
+export async function flushBuffers() {
+  await Promise.all(
+    buffers.peek().map(buffer => {
+      cancelScheduledBufferSave(buffer.id);
+      return saveBuffer(buffer);
+    }),
   );
 }
 
@@ -366,6 +390,70 @@ async function confirmBufferClose(buffer: Buffer) {
     return false;
   }
   return (await saveFile(id)) && !dirtyFlags.peek()[id];
+}
+
+// 多个 dirty 标签先统一确认，需要检查时再逐个处理。
+async function confirmWindowClose() {
+  const dirtyBuffers = buffers
+    .peek()
+    .filter(buffer => dirtyFlags.peek()[buffer.id]);
+  const [firstDirtyBuffer = null] = dirtyBuffers;
+
+  if (!firstDirtyBuffer) {
+    return true;
+  }
+  if (dirtyBuffers.length === 1) {
+    return await confirmBufferClose(firstDirtyBuffer);
+  }
+  const dirtyBufferNames = dirtyBuffers
+    .map(buffer => `• ${buffer.path ? getFilename(buffer.path) : 'Untitled'}`)
+    .join('\n');
+  const action = await message(
+    `You have unsaved changes in:\n\n${dirtyBufferNames}`,
+    {
+      kind: 'warning',
+      buttons: {
+        yes: 'Review Changes',
+        no: 'Discard All',
+        cancel: 'Cancel',
+      },
+    },
+  );
+
+  if (action === 'Discard All') {
+    return true;
+  }
+  if (action !== 'Review Changes') {
+    return false;
+  }
+  for (const buffer of dirtyBuffers) {
+    if (!(await confirmBufferClose(buffer))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// 关闭所有标签，准备空白标签后隐藏窗口。
+async function closeWindow() {
+  if (!(await confirmWindowClose())) {
+    return;
+  }
+  const currentBuffers = buffers.peek();
+
+  for (const buffer of currentBuffers) {
+    cancelScheduledBufferSave(buffer.id);
+  }
+  await Promise.allSettled(pendingSavePromises.values());
+  await db.clear();
+  batch(() => {
+    for (const buffer of currentBuffers) {
+      removeBuffer(buffer.id);
+    }
+    activateBuffer(null);
+  });
+  await openTab();
+  await getCurrentWindow().hide();
 }
 
 // 关闭标签页
@@ -520,12 +608,12 @@ export function useEditor() {
     destroy,
     focus,
     selectLineAt,
-    buffers,
     tabs,
     activeTabId,
     status,
     openTab,
     closeTab,
+    closeWindow,
     switchTab,
     openFile,
     saveFile,

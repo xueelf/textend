@@ -33,8 +33,14 @@ const saveDialog = mock(async () => savePath);
 const readTextFile = mock(async () => '');
 const statFile = mock(async () => ({ mtime: new Date(0), size: 5 }));
 const writeTextFile = mock(async () => undefined);
+const hideWindow = mock(async () => undefined);
+const clearRecords = mock(async () => undefined);
 const deleteRecord = mock(async () => undefined);
 const putRecord = mock(async (record: { id: IDBValidKey }) => record.id);
+
+mock.module('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ hide: hideWindow }),
+}));
 
 mock.module('@tauri-apps/plugin-dialog', () => ({
   message: messageDialog,
@@ -54,11 +60,12 @@ mock.module('@/hooks/useDatabase', () => ({
     put: putRecord,
     delete: deleteRecord,
     getAll: async () => storedBuffers,
-    clear: async () => undefined,
+    clear: clearRecords,
   }),
 }));
 
-const { restoreBuffers, useEditor } = await import('@/hooks/useEditor');
+const { flushBuffers, restoreBuffers, useEditor } =
+  await import('@/hooks/useEditor');
 
 // 创建带换行信息的测试状态。
 function createState(data = '') {
@@ -174,7 +181,31 @@ describe('restoreBuffers', () => {
   });
 });
 
+describe('flushBuffers', () => {
+  test('saves every current buffer before exit', async () => {
+    createBuffers(false);
+    const bufferIds = buffers.peek().map(buffer => buffer.id);
+
+    await flushBuffers();
+
+    expect(putRecord.mock.calls.map(([record]) => record.id)).toEqual(
+      bufferIds,
+    );
+  });
+});
+
 describe('useEditor.openTab', () => {
+  test('does not add another tab when the active tab is pristine blank', async () => {
+    createBuffers(false);
+    const activeId = useEditor().activeTabId.peek();
+
+    await useEditor().openTab();
+
+    expect(buffers.peek()).toHaveLength(2);
+    expect(useEditor().activeTabId.peek()).toBe(activeId);
+    expect(putRecord).not.toHaveBeenCalled();
+  });
+
   test('switches to a file that is already open', async () => {
     const target = createBuffers(false);
 
@@ -345,5 +376,77 @@ describe('useEditor.closeTab', () => {
     await useEditor().closeTab(thirdBuffer.id);
 
     expect(useEditor().activeTabId.peek()).toBe(secondBuffer.id);
+  });
+});
+
+describe('useEditor.closeWindow', () => {
+  test('replaces clean tabs with a blank tab before hiding', async () => {
+    const target = createBuffers(false);
+    const previousBufferIds = buffers.peek().map(buffer => buffer.id);
+
+    await useEditor().closeWindow();
+
+    const [blankBuffer = null] = buffers.peek();
+
+    expect(clearRecords).toHaveBeenCalledTimes(1);
+    expect(previousBufferIds.every(id => !hasBuffer(id))).toBe(true);
+    expect(buffers.peek()).toHaveLength(1);
+    expect(blankBuffer?.path).toBeNull();
+    expect(blankBuffer?.state.doc.length).toBe(0);
+    expect(hasBuffer(target.id)).toBe(false);
+    expect(hideWindow).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the window open when a dirty tab close is cancelled', async () => {
+    const target = createBuffers(true);
+
+    await useEditor().closeWindow();
+
+    expect(clearRecords).not.toHaveBeenCalled();
+    expect(hasBuffer(target.id)).toBe(true);
+    expect(hideWindow).not.toHaveBeenCalled();
+  });
+
+  test('discards multiple dirty tabs together', async () => {
+    dialogResult = 'Discard All';
+    const firstBuffer = createBuffers(true);
+    const secondBuffer = {
+      ...createBuffer('second draft', 2),
+      path: '/tmp/second.txt',
+      baseline: 'second saved',
+    };
+
+    addBuffer(secondBuffer, true);
+    await useEditor().closeWindow();
+
+    expect(messageDialog).toHaveBeenCalledTimes(1);
+    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(hasBuffer(firstBuffer.id)).toBe(false);
+    expect(hasBuffer(secondBuffer.id)).toBe(false);
+    expect(hideWindow).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not remove tabs when reviewing changes is cancelled', async () => {
+    const firstBuffer = createBuffers(true);
+    const secondBuffer = {
+      ...createBuffer('second draft', 2),
+      path: '/tmp/second.txt',
+      baseline: 'second saved',
+    };
+
+    addBuffer(secondBuffer, true);
+    messageDialog.mockResolvedValueOnce('Review Changes');
+    messageDialog.mockResolvedValueOnce('Save');
+    messageDialog.mockResolvedValueOnce('Cancel');
+
+    await useEditor().closeWindow();
+
+    expect(writeTextFile).toHaveBeenCalledWith('/tmp/draft.txt', 'draft');
+    expect(dirtyFlags.peek()[firstBuffer.id]).toBe(false);
+    expect(dirtyFlags.peek()[secondBuffer.id]).toBe(true);
+    expect(hasBuffer(firstBuffer.id)).toBe(true);
+    expect(hasBuffer(secondBuffer.id)).toBe(true);
+    expect(clearRecords).not.toHaveBeenCalled();
+    expect(hideWindow).not.toHaveBeenCalled();
   });
 });

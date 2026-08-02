@@ -1,15 +1,22 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { EditorState } from '@codemirror/state';
 
 import {
   type Buffer,
   addBuffer,
+  buffers,
   dirtyFlags,
   removeBuffer,
   setDirtyFlag,
   tabs,
 } from '@/stores/editor';
+
+beforeEach(() => {
+  for (const buffer of buffers.peek()) {
+    removeBuffer(buffer.id);
+  }
+});
 
 // 创建最小可用的测试 buffer。
 function createBuffer(id: string): Buffer {

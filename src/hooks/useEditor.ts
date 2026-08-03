@@ -15,9 +15,7 @@ import {
   activeTabId,
   addBuffer,
   buffers,
-  dirtyFlags,
   removeBuffer,
-  setDirtyFlag,
   tabs,
   updateBuffer,
 } from '@/stores/editor';
@@ -25,33 +23,42 @@ import { setLineSelection } from '@/utils/editor';
 import { pickFile, pickSaveFile, writeFile } from '@/utils/file';
 import { getFilename } from '@/utils/format';
 
+/** 状态栏显示的编辑位置和文件信息。 */
 interface Status {
+  /** 当前文件路径，未命名 buffer 为 null。 */
   path: string | null;
+  /** 光标所在行，从 1 开始。 */
   line: number;
+  /** 光标所在列，从 1 开始。 */
   column: number;
   encoding: string;
   lineEnding: ReturnType<typeof lineEndings.getStatus>;
 }
 
-interface PersistedBuffer {
+/** IndexedDB 中用于恢复 Buffer 的记录，isDirty 由 data 和 baseline 计算。 */
+interface BufferRecord {
   id: string;
+  /** 关联的文件路径，未命名 buffer 为 null。 */
   path: string | null;
+  /** 包含原始换行符的当前文本。 */
   data: string;
+  /** 用于恢复 dirty 状态的磁盘文本基线。 */
   baseline: string;
+  /** 没有相邻换行可参考时使用的换行符。 */
   fallbackLineEnding: ReturnType<typeof lineEndings.getFallback>;
   mtime: number | null;
   size: number | null;
   createdAt: number;
 }
 
-const db = useDatabase<PersistedBuffer>('buffers');
-const pendingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const pendingSavePromises = new Map<string, Promise<void>>();
+const db = useDatabase<BufferRecord>('buffers');
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /*
  * https://github.com/tauri-apps/tauri/issues/3125
- * TODO: Tauri 暴露 isDocumentEdited 后，根据 dirtyFlags 同步 macOS 窗口红点。
+ * TODO: Tauri 暴露 isDocumentEdited 后，根据 buffer.isDirty 同步 macOS 窗口红点。
  */
+/** 当前 buffer 的状态栏数据。 */
 const status = computed<Status>(() => {
   const buffer = buffers.value.find(buffer => buffer.id === activeTabId.value);
 
@@ -76,7 +83,7 @@ const status = computed<Status>(() => {
   };
 });
 
-/** 编辑器扩展 */
+/** 每个 EditorState 共用的 CodeMirror 扩展。 */
 const EDITOR_EXTENSIONS: Extension[] = [
   gutter,
   lineEndings,
@@ -93,16 +100,15 @@ const EDITOR_EXTENSIONS: Extension[] = [
       if (!buffer) {
         throw new Error(`Buffer ${id} not found`);
       }
-      batch(() => {
-        updateBuffer(id, { state: view.state });
-
-        if (docChanged) {
-          setDirtyFlag(
-            id,
-            lineEndings.serialize(view.state) !== buffer.baseline,
-          );
-        }
-      });
+      updateBuffer(
+        id,
+        docChanged
+          ? {
+              state: view.state,
+              isDirty: lineEndings.serialize(view.state) !== buffer.baseline,
+            }
+          : { state: view.state },
+      );
 
       if (!docChanged) {
         return;
@@ -112,6 +118,7 @@ const EDITOR_EXTENSIONS: Extension[] = [
   }),
 ];
 
+// 获取 EditorView，传 false 时允许尚未初始化。
 function getView(): EditorView;
 function getView(isRequired: false): EditorView | null;
 function getView(isRequired = true): EditorView | null {
@@ -124,9 +131,13 @@ function getView(isRequired = true): EditorView | null {
   throw new Error('Editor not initialized');
 }
 
+// 将不同来源的异常整理成可读文本。
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 // 将 EditorState 应用到 EditorView。
-// openTab 和 loadFile 可能早于 EditorView 挂载，此时 state 已存
-// 在 buffer 中，后续 init() 会读取 buffer.state 恢复，数据不会丢失。
+// openTab 可能早于 EditorView 挂载，init() 会从 buffer 恢复 state。
 function setState(state: EditorState) {
   getView(false)?.setState(state);
 }
@@ -159,7 +170,12 @@ function isPristineBlank(buffer: Buffer) {
   );
 }
 
-// 打开文件或新建空白标签。
+/**
+ * 打开文件，path 为 null 时新建空白标签。
+ *
+ * @param path - 文件路径，默认为 null
+ * @returns 无返回值
+ */
 async function openTab(path: string | null = null) {
   const activeBuffer =
     buffers.peek().find(buffer => buffer.id === activeTabId.peek()) ?? null;
@@ -180,8 +196,21 @@ async function openTab(path: string | null = null) {
     path && activeBuffer && isPristineBlank(activeBuffer)
       ? activeBuffer.id
       : null;
-  const data = path ? await readTextFile(path) : '';
-  const fileStat = path ? await stat(path) : null;
+  let data = '';
+  let fileStat: Awaited<ReturnType<typeof stat>> | null = null;
+
+  if (path) {
+    try {
+      data = await readTextFile(path);
+      fileStat = await stat(path);
+    } catch (error) {
+      await message(
+        `Could not open "${getFilename(path)}".\n\n${getErrorMessage(error)}`,
+        { title: 'Failed to Open', kind: 'error' },
+      );
+      return;
+    }
+  }
   const reusableBuffer = reusableBufferId
     ? (buffers
         .peek()
@@ -195,25 +224,24 @@ async function openTab(path: string | null = null) {
     path,
     state,
     baseline: data,
+    isDirty: false,
     mtime: fileStat?.mtime?.getTime() ?? null,
     size: fileStat?.size ?? null,
     createdAt: reusableBuffer?.createdAt ?? Date.now(),
   };
 
   if (reusableBuffer) {
-    cancelScheduledBufferSave(buffer.id);
-    batch(() => {
-      updateBuffer(buffer.id, buffer);
-      setDirtyFlag(buffer.id, false);
-    });
+    clearSaveTimer(buffer.id);
+    updateBuffer(buffer.id, buffer);
   } else {
-    addBuffer(buffer, false);
+    addBuffer(buffer);
   }
 
   activateEditorBuffer(buffer);
-  await saveBuffer(buffer);
+  await persistBuffer(buffer);
 }
 
+// 将运行时 buffer 转成 BufferRecord 后写入 IndexedDB。
 async function persistBuffer(buffer: Buffer) {
   await db.put({
     id: buffer.id,
@@ -227,91 +255,61 @@ async function persistBuffer(buffer: Buffer) {
   });
 }
 
-// 上一次保存结束后写入当前 buffer。
-async function persistQueuedBuffer(
-  buffer: Buffer,
-  previousSave: Promise<void> | null,
-) {
-  if (previousSave) {
-    try {
-      await previousSave;
-    } catch {
-      // 上一次失败不影响当前内容继续保存。
-    }
-  }
-  await persistBuffer(buffer);
-}
-
-async function saveBuffer(buffer: Buffer) {
-  const nextSave = persistQueuedBuffer(
-    buffer,
-    pendingSavePromises.get(buffer.id) ?? null,
-  );
-
-  pendingSavePromises.set(buffer.id, nextSave);
-  try {
-    await nextSave;
-  } finally {
-    if (pendingSavePromises.get(buffer.id) === nextSave) {
-      pendingSavePromises.delete(buffer.id);
-    }
-  }
-}
-
-// 取消还没开始的 session 保存。
-function cancelScheduledBufferSave(id: string) {
-  const timer = pendingSaveTimers.get(id);
+// 取消还没开始的 buffer 保存。
+function clearSaveTimer(id: string) {
+  const timer = saveTimers.get(id);
 
   if (timer) {
     clearTimeout(timer);
-    pendingSaveTimers.delete(id);
+    saveTimers.delete(id);
   }
 }
 
 // 连续编辑期间按固定间隔保存最新 buffer。
 function scheduleBufferSave(id: string) {
-  if (pendingSaveTimers.has(id)) {
+  if (saveTimers.has(id)) {
     return;
   }
-  pendingSaveTimers.set(
+  saveTimers.set(
     id,
     setTimeout(async () => {
-      pendingSaveTimers.delete(id);
+      saveTimers.delete(id);
       const buffer = buffers.peek().find(buffer => buffer.id === id);
 
       if (!buffer) {
-        return;
+        throw new Error(`Buffer ${id} not found`);
       }
-      try {
-        await saveBuffer(buffer);
-      } catch {
-        // 后续编辑会再次保存最新内容。
-      }
+      await persistBuffer(buffer);
     }, 250),
   );
 }
 
 /**
- * 立即保存所有 buffer。
+ * 取消等待中的节流任务，立即缓存所有 buffer。
  *
- * @returns - 所有 session 写入完成后的 Promise
+ * @returns 无返回值
  */
 export async function flushBuffers() {
   await Promise.all(
     buffers.peek().map(buffer => {
-      cancelScheduledBufferSave(buffer.id);
-      return saveBuffer(buffer);
+      clearSaveTimer(buffer.id);
+      return persistBuffer(buffer);
     }),
   );
 }
 
+/**
+ * 从 IndexedDB 恢复 buffer，没有记录时新建空白标签。
+ *
+ * @returns 无返回值
+ */
 export async function restoreBuffers() {
   const records = await db.getAll();
 
-  records.sort((prev, next) => prev.createdAt - next.createdAt);
+  records.sort((first, second) => first.createdAt - second.createdAt);
 
   for (const record of records) {
-    let documentData = record.data;
+    let data = record.data;
     let baseline = record.baseline;
     let fallbackLineEnding: ReturnType<typeof lineEndings.getFallback> | null =
       record.fallbackLineEnding;
@@ -325,11 +323,11 @@ export async function restoreBuffers() {
         const currentSize = fileStat.size ?? null;
 
         if (
-          documentData === baseline &&
+          data === baseline &&
           (currentMtime !== mtime || currentSize !== size)
         ) {
-          documentData = await readTextFile(record.path);
-          baseline = documentData;
+          data = await readTextFile(record.path);
+          baseline = data;
           fallbackLineEnding = null;
         }
         mtime = currentMtime;
@@ -340,20 +338,18 @@ export async function restoreBuffers() {
         size = null;
       }
     }
-    const state = createEditorState(documentData, fallbackLineEnding);
+    const state = createEditorState(data, fallbackLineEnding);
 
-    addBuffer(
-      {
-        id: record.id,
-        path: record.path,
-        state,
-        baseline,
-        mtime,
-        size,
-        createdAt: record.createdAt,
-      },
-      documentData !== baseline,
-    );
+    addBuffer({
+      id: record.id,
+      path: record.path,
+      state,
+      baseline,
+      isDirty: data !== baseline,
+      mtime,
+      size,
+      createdAt: record.createdAt,
+    });
   }
 
   if (buffers.value.length > 0) {
@@ -367,7 +363,7 @@ export async function restoreBuffers() {
 // dirty 标签关闭前询问保存还是放弃修改。
 async function confirmBufferClose(buffer: Buffer) {
   const { id } = buffer;
-  if (!dirtyFlags.peek()[id]) {
+  if (!buffer.isDirty) {
     return true;
   }
   const name = buffer.path ? getFilename(buffer.path) : 'Untitled';
@@ -389,14 +385,20 @@ async function confirmBufferClose(buffer: Buffer) {
   if (action !== 'Save') {
     return false;
   }
-  return (await saveFile(id)) && !dirtyFlags.peek()[id];
+  if (!(await saveFile(id))) {
+    return false;
+  }
+  const currentBuffer = buffers.peek().find(buffer => buffer.id === id);
+
+  if (!currentBuffer) {
+    throw new Error(`Buffer ${id} not found`);
+  }
+  return !currentBuffer.isDirty;
 }
 
 // 多个 dirty 标签先统一确认，需要检查时再逐个处理。
 async function confirmWindowClose() {
-  const dirtyBuffers = buffers
-    .peek()
-    .filter(buffer => dirtyFlags.peek()[buffer.id]);
+  const dirtyBuffers = buffers.peek().filter(buffer => buffer.isDirty);
   const [firstDirtyBuffer = null] = dirtyBuffers;
 
   if (!firstDirtyBuffer) {
@@ -405,11 +407,11 @@ async function confirmWindowClose() {
   if (dirtyBuffers.length === 1) {
     return await confirmBufferClose(firstDirtyBuffer);
   }
-  const dirtyBufferNames = dirtyBuffers
+  const dirtyNames = dirtyBuffers
     .map(buffer => `• ${buffer.path ? getFilename(buffer.path) : 'Untitled'}`)
     .join('\n');
   const action = await message(
-    `You have unsaved changes in:\n\n${dirtyBufferNames}`,
+    `You have unsaved changes in:\n\n${dirtyNames}`,
     {
       kind: 'warning',
       buttons: {
@@ -434,20 +436,23 @@ async function confirmWindowClose() {
   return true;
 }
 
-// 关闭所有标签，准备空白标签后隐藏窗口。
+/**
+ * 关闭所有标签，准备空白标签后隐藏窗口。
+ *
+ * @returns 无返回值
+ */
 async function closeWindow() {
   if (!(await confirmWindowClose())) {
     return;
   }
-  const currentBuffers = buffers.peek();
+  const openBuffers = buffers.peek();
 
-  for (const buffer of currentBuffers) {
-    cancelScheduledBufferSave(buffer.id);
+  for (const buffer of openBuffers) {
+    clearSaveTimer(buffer.id);
   }
-  await Promise.allSettled(pendingSavePromises.values());
   await db.clear();
   batch(() => {
-    for (const buffer of currentBuffers) {
+    for (const buffer of openBuffers) {
       removeBuffer(buffer.id);
     }
     activateBuffer(null);
@@ -456,14 +461,19 @@ async function closeWindow() {
   await getCurrentWindow().hide();
 }
 
-// 关闭标签页
+/**
+ * 关闭指定标签，dirty 时先询问如何处理。
+ *
+ * @param id - buffer ID，默认为当前 buffer
+ * @returns 无返回值
+ */
 async function closeTab(id: string | null = activeTabId.value) {
   if (!id) {
     throw new Error('Cannot close tab without active buffer');
   }
-  const currentBuffers = buffers.peek();
-  const bufferIndex = currentBuffers.findIndex(buffer => buffer.id === id);
-  const buffer = currentBuffers[bufferIndex] ?? null;
+  const openBuffers = buffers.peek();
+  const index = openBuffers.findIndex(buffer => buffer.id === id);
+  const buffer = openBuffers[index] ?? null;
 
   if (!buffer) {
     throw new Error(`Buffer ${id} not found`);
@@ -473,24 +483,13 @@ async function closeTab(id: string | null = activeTabId.value) {
     return;
   }
 
-  cancelScheduledBufferSave(id);
-  const pendingSave = pendingSavePromises.get(id);
-
-  if (pendingSave) {
-    try {
-      await pendingSave;
-    } catch {
-      // session 随标签删除，不需要保留失败状态。
-    }
-  }
+  clearSaveTimer(id);
   await db.delete(id);
   removeBuffer(id);
 
   if (id === activeTabId.value) {
-    const remainingBuffers = buffers.peek();
-    const nextBuffer =
-      remainingBuffers[Math.min(bufferIndex, remainingBuffers.length - 1)] ??
-      null;
+    const remaining = buffers.peek();
+    const nextBuffer = remaining[Math.min(index, remaining.length - 1)] ?? null;
 
     if (nextBuffer) {
       activateEditorBuffer(nextBuffer);
@@ -501,7 +500,12 @@ async function closeTab(id: string | null = activeTabId.value) {
   }
 }
 
-// 切换标签页
+/**
+ * 切换到指定标签。
+ *
+ * @param id - buffer ID
+ * @returns 无返回值
+ */
 function switchTab(id: string) {
   const buffer = buffers.value.find(buffer => buffer.id === id);
 
@@ -511,7 +515,11 @@ function switchTab(id: string) {
   activateEditorBuffer(buffer);
 }
 
-// 弹出系统文件选择器并加载文件
+/**
+ * 弹出系统文件选择器并打开选中的文件。
+ *
+ * @returns 无返回值
+ */
 async function openFile() {
   const path = await pickFile();
 
@@ -521,10 +529,15 @@ async function openFile() {
   await openTab(path);
 }
 
-// 将当前 buffer 内容写入磁盘，无关联路径时弹出另存为对话框
+/**
+ * 将指定 buffer 写入磁盘，没有路径时弹出另存为对话框。
+ *
+ * @param id - buffer ID，默认为当前 buffer
+ * @returns 保存成功为 true，取消或写入失败为 false
+ */
 async function saveFile(id: string | null = activeTabId.value) {
   if (!id) {
-    return false;
+    throw new Error('Cannot save file without active buffer');
   }
   const buffer = buffers.value.find(buffer => buffer.id === id);
 
@@ -535,19 +548,25 @@ async function saveFile(id: string | null = activeTabId.value) {
   let filePath = buffer.path;
 
   if (!filePath) {
-    const newPath = await pickSaveFile(data);
-    if (!newPath) {
+    filePath = await pickSaveFile();
+    if (!filePath) {
       return false;
     }
-    filePath = newPath;
-  } else {
+  }
+  let fileStat: Awaited<ReturnType<typeof stat>>;
+
+  try {
     await writeFile(filePath, data);
+    fileStat = await stat(filePath);
+  } catch (error) {
+    await message(
+      `Could not save "${getFilename(filePath)}".\n\n${getErrorMessage(error)}`,
+      { title: 'Failed to Save', kind: 'error' },
+    );
+    return false;
   }
 
-  const fileStat = await stat(filePath);
-  const currentBuffer = buffers
-    .peek()
-    .find(currentBuffer => currentBuffer.id === id);
+  const currentBuffer = buffers.peek().find(buffer => buffer.id === id);
 
   if (!currentBuffer) {
     throw new Error(`Buffer ${id} not found`);
@@ -555,24 +574,32 @@ async function saveFile(id: string | null = activeTabId.value) {
   const changes = {
     path: filePath,
     baseline: data,
+    isDirty: lineEndings.serialize(currentBuffer.state) !== data,
     mtime: fileStat.mtime?.getTime() ?? null,
     size: fileStat.size ?? null,
   };
 
-  batch(() => {
-    updateBuffer(id, changes);
-    setDirtyFlag(id, lineEndings.serialize(currentBuffer.state) !== data);
-  });
-  cancelScheduledBufferSave(id);
-  await saveBuffer({
+  updateBuffer(id, changes);
+  clearSaveTimer(id);
+  await persistBuffer({
     ...currentBuffer,
     ...changes,
   });
   return true;
 }
 
+/**
+ * 提供 EditorView 生命周期、标签和文件操作。
+ *
+ * @returns 编辑器操作和界面使用的只读状态
+ */
 export function useEditor() {
-  // 初始化 EditorView。
+  /**
+   * 在指定容器中创建 EditorView。
+   *
+   * @param container - 编辑区域容器
+   * @returns 无返回值
+   */
   function init(container: HTMLDivElement) {
     if (useEditor.view) {
       throw new Error('Editor already initialized');
@@ -590,15 +617,31 @@ export function useEditor() {
     });
   }
 
+  /**
+   * 销毁当前 EditorView。
+   *
+   * @returns 无返回值
+   */
   function destroy() {
     getView().destroy();
     useEditor.view = null;
   }
 
+  /**
+   * 聚焦当前 EditorView。
+   *
+   * @returns 无返回值
+   */
   function focus() {
     getView().focus();
   }
 
+  /**
+   * 选中当前文档的指定行。
+   *
+   * @param lineNumber - 行号，从 1 开始
+   * @returns 无返回值
+   */
   function selectLineAt(lineNumber: number) {
     setLineSelection(getView(), lineNumber);
   }

@@ -6,10 +6,9 @@ import {
   type Buffer,
   addBuffer,
   buffers,
-  dirtyFlags,
   removeBuffer,
-  setDirtyFlag,
   tabs,
+  updateBuffer,
 } from '@/stores/editor';
 
 beforeEach(() => {
@@ -19,12 +18,13 @@ beforeEach(() => {
 });
 
 // 创建最小可用的测试 buffer。
-function createBuffer(id: string): Buffer {
+function createBuffer(id: string, isDirty: boolean): Buffer {
   return {
     id,
     path: null,
     state: EditorState.create(),
     baseline: '',
+    isDirty,
     mtime: null,
     size: null,
     createdAt: 0,
@@ -32,26 +32,20 @@ function createBuffer(id: string): Buffer {
 }
 
 describe('editor store', () => {
-  test('tracks dirty state by tab ID', () => {
+  test('derives modified tabs from buffers', () => {
     const firstId = crypto.randomUUID();
     const secondId = crypto.randomUUID();
 
-    addBuffer(createBuffer(firstId), false);
-    addBuffer(createBuffer(secondId), true);
+    addBuffer(createBuffer(firstId, false));
+    addBuffer(createBuffer(secondId, true));
 
     expect(tabs.value.map(tab => tab.isModified)).toEqual([false, true]);
 
-    setDirtyFlag(firstId, true);
+    updateBuffer(firstId, { isDirty: true });
     expect(tabs.value.map(tab => tab.isModified)).toEqual([true, true]);
-
-    const currentFlags = dirtyFlags.value;
-
-    setDirtyFlag(firstId, true);
-    expect(dirtyFlags.value).toBe(currentFlags);
 
     removeBuffer(firstId);
     removeBuffer(secondId);
-    expect(dirtyFlags.value[firstId]).toBeUndefined();
-    expect(dirtyFlags.value[secondId]).toBeUndefined();
+    expect(buffers.value).toEqual([]);
   });
 });

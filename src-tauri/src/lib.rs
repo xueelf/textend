@@ -3,12 +3,18 @@ use tauri::Builder;
 use tauri::{Emitter, WindowEvent};
 #[cfg(target_os = "macos")]
 use tauri::{Manager, RunEvent};
+use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
     Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .build(),
+        )
         .on_window_event(|window, event| {
             #[cfg(target_os = "windows")]
             if let WindowEvent::CloseRequested { api, .. } = event {

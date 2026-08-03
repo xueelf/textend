@@ -9,12 +9,24 @@ import {
   addBuffer,
   buffers,
   removeBuffer,
+  updateBuffer,
 } from '@/stores/editor';
+
+interface StoredSelectionRange {
+  anchor: number;
+  head: number;
+}
+
+interface StoredSelection {
+  ranges: StoredSelectionRange[];
+  main: number;
+}
 
 interface StoredBuffer {
   id: string;
   path: string | null;
   data: string;
+  selection: StoredSelection;
   baseline: string;
   fallbackLineEnding: 'LF' | 'CRLF' | 'CR';
   mtime: number | null;
@@ -25,6 +37,7 @@ interface StoredBuffer {
 let dialogResult = 'Cancel';
 let savePath: string | null = null;
 let storedBuffers: StoredBuffer[] = [];
+let storedActiveBufferId: string | null = null;
 
 const messageDialog = mock(async () => dialogResult);
 const openDialog = mock(async () => null);
@@ -33,9 +46,21 @@ const readTextFile = mock(async () => '');
 const statFile = mock(async () => ({ mtime: new Date(0), size: 5 }));
 const writeTextFile = mock(async () => undefined);
 const hideWindow = mock(async () => undefined);
-const clearRecords = mock(async () => undefined);
-const deleteRecord = mock(async () => undefined);
-const putRecord = mock(async (record: { id: IDBValidKey }) => record.id);
+const clearBufferRecords = mock(async () => undefined);
+const deleteBufferRecord = mock(async () => undefined);
+const putBufferRecord = mock(async (record: StoredBuffer, key: IDBValidKey) => {
+  if (record.id !== key) {
+    throw new Error('Buffer key does not match record ID');
+  }
+  return key;
+});
+const getSessionRecord = mock(async () => storedActiveBufferId);
+const putSessionRecord = mock(
+  async (activeBufferId: string, key: IDBValidKey) => {
+    storedActiveBufferId = activeBufferId;
+    return key;
+  },
+);
 
 mock.module('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ hide: hideWindow }),
@@ -54,13 +79,22 @@ mock.module('@tauri-apps/plugin-fs', () => ({
 }));
 
 mock.module('@/hooks/useDatabase', () => ({
-  useDatabase: () => ({
-    get: async () => null,
-    put: putRecord,
-    delete: deleteRecord,
-    getAll: async () => storedBuffers,
-    clear: clearRecords,
-  }),
+  useDatabase: (name: string) =>
+    name === 'buffers'
+      ? {
+          get: async () => null,
+          put: putBufferRecord,
+          delete: deleteBufferRecord,
+          getAll: async () => storedBuffers,
+          clear: clearBufferRecords,
+        }
+      : {
+          get: getSessionRecord,
+          put: putSessionRecord,
+          delete: async () => undefined,
+          getAll: async () => [],
+          clear: async () => undefined,
+        },
 }));
 
 const { flushBuffers, restoreBuffers, useEditor } =
@@ -82,6 +116,10 @@ function createStoredBuffer(data: string, baseline: string): StoredBuffer {
     id: crypto.randomUUID(),
     path: '/tmp/draft.txt',
     data,
+    selection: {
+      ranges: [{ anchor: 0, head: 0 }],
+      main: 0,
+    },
     baseline,
     fallbackLineEnding: 'LF',
     mtime: 0,
@@ -149,6 +187,7 @@ beforeEach(() => {
   dialogResult = 'Cancel';
   savePath = null;
   storedBuffers = [];
+  storedActiveBufferId = null;
   mock.clearAllMocks();
 });
 
@@ -157,6 +196,7 @@ describe('restoreBuffers', () => {
     const storedBuffer = createStoredBuffer('saved', 'saved');
 
     storedBuffers = [storedBuffer];
+    storedActiveBufferId = storedBuffer.id;
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 7 });
     readTextFile.mockResolvedValueOnce('changed');
 
@@ -172,6 +212,7 @@ describe('restoreBuffers', () => {
     const storedBuffer = createStoredBuffer('draft', 'saved');
 
     storedBuffers = [storedBuffer];
+    storedActiveBufferId = storedBuffer.id;
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 7 });
 
     await restoreBuffers();
@@ -181,19 +222,88 @@ describe('restoreBuffers', () => {
     expect(buffers.peek()[0]?.state.doc.toString()).toBe('draft');
     expect(buffers.peek()[0]?.isDirty).toBe(true);
   });
+
+  test('restores the active tab and selection', async () => {
+    const firstBuffer = {
+      ...createStoredBuffer('first', 'first'),
+      createdAt: 0,
+    };
+    const secondBuffer = {
+      ...createStoredBuffer('second', 'second'),
+      selection: {
+        ranges: [{ anchor: 2, head: 4 }],
+        main: 0,
+      },
+      createdAt: 1,
+    };
+
+    storedBuffers = [firstBuffer, secondBuffer];
+    storedActiveBufferId = secondBuffer.id;
+
+    await restoreBuffers();
+
+    const restoredBuffer = buffers
+      .peek()
+      .find(buffer => buffer.id === secondBuffer.id);
+
+    expect(useEditor().activeTabId.peek()).toBe(secondBuffer.id);
+    expect(restoredBuffer?.state.selection.main.anchor).toBe(2);
+    expect(restoredBuffer?.state.selection.main.head).toBe(4);
+  });
+
+  test('keeps a restored selection inside a shortened file', async () => {
+    const storedBuffer = {
+      ...createStoredBuffer('saved', 'saved'),
+      selection: {
+        ranges: [{ anchor: 5, head: 5 }],
+        main: 0,
+      },
+    };
+
+    storedBuffers = [storedBuffer];
+    storedActiveBufferId = storedBuffer.id;
+    statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 1 });
+    readTextFile.mockResolvedValueOnce('x');
+
+    await restoreBuffers();
+
+    expect(buffers.peek()[0]?.state.selection.main.head).toBe(1);
+  });
 });
 
 describe('flushBuffers', () => {
   test('saves every current buffer before exit', async () => {
-    createBuffers(false);
+    const activeBuffer = createBuffers(false);
+    const state = activeBuffer.state.update({
+      selection: { anchor: 2, head: 4 },
+    }).state;
+
+    updateBuffer(activeBuffer.id, { state });
+    activateBuffer(activeBuffer.id);
     const bufferIds = buffers.peek().map(buffer => buffer.id);
 
     await flushBuffers();
 
-    expect(putRecord.mock.calls.map(([record]) => record.id)).toEqual(
+    expect(putBufferRecord.mock.calls.map(([record]) => record.id)).toEqual(
       bufferIds,
     );
-    expect(putRecord.mock.calls[0]?.[0]).not.toHaveProperty('isDirty');
+    expect(putBufferRecord.mock.calls.map(([, key]) => key)).toEqual(bufferIds);
+    expect(putBufferRecord.mock.calls[0]?.[0]).not.toHaveProperty('isDirty');
+    expect(
+      putBufferRecord.mock.calls.find(
+        ([record]) => record.id === activeBuffer.id,
+      )?.[0],
+    ).toMatchObject({
+      selection: {
+        ranges: [{ anchor: 2, head: 4 }],
+        main: 0,
+      },
+    });
+    expect(putBufferRecord.mock.calls[0]?.[0]).not.toHaveProperty('isActive');
+    expect(putSessionRecord).toHaveBeenLastCalledWith(
+      activeBuffer.id,
+      'current',
+    );
   });
 });
 
@@ -206,7 +316,7 @@ describe('useEditor.openTab', () => {
 
     expect(buffers.peek()).toHaveLength(2);
     expect(useEditor().activeTabId.peek()).toBe(activeId);
-    expect(putRecord).not.toHaveBeenCalled();
+    expect(putBufferRecord).not.toHaveBeenCalled();
   });
 
   test('switches to a file that is already open', async () => {
@@ -216,6 +326,7 @@ describe('useEditor.openTab', () => {
 
     expect(buffers.peek()).toHaveLength(2);
     expect(useEditor().activeTabId.peek()).toBe(target.id);
+    expect(putSessionRecord).toHaveBeenLastCalledWith(target.id, 'current');
     expect(readTextFile).not.toHaveBeenCalled();
     expect(statFile).not.toHaveBeenCalled();
   });
@@ -311,7 +422,7 @@ describe('useEditor.closeTab', () => {
     await useEditor().closeTab(target.id);
 
     expect(messageDialog).not.toHaveBeenCalled();
-    expect(deleteRecord).toHaveBeenCalledWith(target.id);
+    expect(deleteBufferRecord).toHaveBeenCalledWith(target.id);
     expect(hasBuffer(target.id)).toBe(false);
   });
 
@@ -320,7 +431,7 @@ describe('useEditor.closeTab', () => {
 
     await useEditor().closeTab(target.id);
 
-    expect(deleteRecord).not.toHaveBeenCalled();
+    expect(deleteBufferRecord).not.toHaveBeenCalled();
     expect(hasBuffer(target.id)).toBe(true);
   });
 
@@ -331,7 +442,7 @@ describe('useEditor.closeTab', () => {
     await useEditor().closeTab(target.id);
 
     expect(writeTextFile).not.toHaveBeenCalled();
-    expect(deleteRecord).toHaveBeenCalledWith(target.id);
+    expect(deleteBufferRecord).toHaveBeenCalledWith(target.id);
     expect(hasBuffer(target.id)).toBe(false);
   });
 
@@ -342,7 +453,7 @@ describe('useEditor.closeTab', () => {
     await useEditor().closeTab(target.id);
 
     expect(writeTextFile).toHaveBeenCalledWith('/tmp/draft.txt', 'draft');
-    expect(deleteRecord).toHaveBeenCalledWith(target.id);
+    expect(deleteBufferRecord).toHaveBeenCalledWith(target.id);
     expect(hasBuffer(target.id)).toBe(false);
   });
 
@@ -354,7 +465,7 @@ describe('useEditor.closeTab', () => {
 
     expect(saveDialog).toHaveBeenCalled();
     expect(writeTextFile).not.toHaveBeenCalled();
-    expect(deleteRecord).not.toHaveBeenCalled();
+    expect(deleteBufferRecord).not.toHaveBeenCalled();
     expect(hasBuffer(target.id)).toBe(true);
   });
 
@@ -367,7 +478,7 @@ describe('useEditor.closeTab', () => {
 
     expect(writeTextFile).toHaveBeenCalledTimes(1);
     expect(writeTextFile).toHaveBeenCalledWith('/tmp/draft.txt', 'draft');
-    expect(deleteRecord).toHaveBeenCalledWith(target.id);
+    expect(deleteBufferRecord).toHaveBeenCalledWith(target.id);
     expect(hasBuffer(target.id)).toBe(false);
   });
 
@@ -382,7 +493,7 @@ describe('useEditor.closeTab', () => {
       'Could not save "draft.txt".\n\ndisk full',
       { title: 'Failed to Save', kind: 'error' },
     );
-    expect(deleteRecord).not.toHaveBeenCalled();
+    expect(deleteBufferRecord).not.toHaveBeenCalled();
     expect(hasBuffer(target.id)).toBe(true);
   });
 
@@ -426,7 +537,7 @@ describe('useEditor.closeWindow', () => {
 
     const [blankBuffer = null] = buffers.peek();
 
-    expect(clearRecords).toHaveBeenCalledTimes(1);
+    expect(clearBufferRecords).toHaveBeenCalledTimes(1);
     expect(closedIds.every(id => !hasBuffer(id))).toBe(true);
     expect(buffers.peek()).toHaveLength(1);
     expect(blankBuffer?.path).toBeNull();
@@ -440,7 +551,7 @@ describe('useEditor.closeWindow', () => {
 
     await useEditor().closeWindow();
 
-    expect(clearRecords).not.toHaveBeenCalled();
+    expect(clearBufferRecords).not.toHaveBeenCalled();
     expect(hasBuffer(target.id)).toBe(true);
     expect(hideWindow).not.toHaveBeenCalled();
   });
@@ -490,7 +601,7 @@ describe('useEditor.closeWindow', () => {
     ).toBe(true);
     expect(hasBuffer(firstBuffer.id)).toBe(true);
     expect(hasBuffer(secondBuffer.id)).toBe(true);
-    expect(clearRecords).not.toHaveBeenCalled();
+    expect(clearBufferRecords).not.toHaveBeenCalled();
     expect(hideWindow).not.toHaveBeenCalled();
   });
 });

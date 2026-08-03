@@ -1,10 +1,10 @@
-import { computed } from '@preact/signals';
+import { useComputed } from '@preact/signals';
 
 import { useEditor } from '@/hooks';
 
 export function StatusBar() {
   const { status } = useEditor();
-  const cursorPosition = computed(
+  const cursorPosition = useComputed(
     () => `Ln ${status.value.line}, Col ${status.value.column}`,
   );
 

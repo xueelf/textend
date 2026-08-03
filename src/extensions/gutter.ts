@@ -1,5 +1,5 @@
 import { foldGutter } from '@codemirror/language';
-import { BlockInfo, EditorView, lineNumbers } from '@codemirror/view';
+import { type BlockInfo, type EditorView, lineNumbers } from '@codemirror/view';
 
 import { setLineSelection } from '@/utils/editor';
 

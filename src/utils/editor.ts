@@ -1,5 +1,5 @@
 import { EditorSelection } from '@codemirror/state';
-import { EditorView } from 'codemirror';
+import { type EditorView } from 'codemirror';
 
 /**
  * 选中 EditorView 中的指定行。

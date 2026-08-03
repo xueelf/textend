@@ -1,22 +1,15 @@
 const DATABASE_NAME = 'textend';
 
-interface DatabaseRecord {
-  id: IDBValidKey;
-}
-
 // 打开 IndexedDB，建库或升级时补上对象存储
 function openDatabase(name: string, version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, version);
 
     request.onupgradeneeded = () => {
-      if (!name) {
-        return;
-      }
       const database = request.result;
 
       if (!database.objectStoreNames.contains(name)) {
-        database.createObjectStore(name, { keyPath: 'id' });
+        database.createObjectStore(name);
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -32,15 +25,13 @@ async function connect(name: string): Promise<IDBDatabase> {
   if (instance?.objectStoreNames.contains(name)) {
     return instance;
   }
-
   const currentDatabase = instance ?? (await openDatabase(name));
 
   if (currentDatabase.objectStoreNames.contains(name)) {
     useDatabase.instance = currentDatabase;
     return currentDatabase;
   }
-
-  const version = Math.max(Date.now(), currentDatabase.version + 1);
+  const version = currentDatabase.version + 1;
   currentDatabase.close();
   const database = await openDatabase(name, version);
 
@@ -78,23 +69,23 @@ async function execute<T>(
  * @param name - 非空的对象存储名称
  * @returns 数据读写方法
  */
-export function useDatabase<RecordType extends DatabaseRecord>(name: string) {
+export function useDatabase<Value>(name: string) {
+  if (!name) {
+    throw new Error('Object store name cannot be empty');
+  }
   return {
-    get: async (key: IDBValidKey): Promise<RecordType | null> => {
-      const result = await execute<RecordType | undefined>(
-        name,
-        'readonly',
-        store => store.get(key),
+    get: async (key: IDBValidKey): Promise<Value | null> => {
+      const result = await execute<Value | undefined>(name, 'readonly', store =>
+        store.get(key),
       );
 
       return result ?? null;
     },
-    put: (value: RecordType) =>
-      execute<IDBValidKey>(name, 'readwrite', store => store.put(value)),
+    put: (value: Value, key: IDBValidKey) =>
+      execute<IDBValidKey>(name, 'readwrite', store => store.put(value, key)),
     delete: (key: IDBValidKey): Promise<void> =>
       execute<undefined>(name, 'readwrite', store => store.delete(key)),
-    getAll: () =>
-      execute<RecordType[]>(name, 'readonly', store => store.getAll()),
+    getAll: () => execute<Value[]>(name, 'readonly', store => store.getAll()),
     clear: (): Promise<void> =>
       execute<undefined>(name, 'readwrite', store => store.clear()),
   };

@@ -26,9 +26,7 @@ export function TabBar() {
             class="tab-bar__close"
             title="Close"
             type="button"
-            onClick={async () => {
-              await closeTab(tab.id);
-            }}
+            onClick={() => closeTab(tab.id)}
           >
             <Icon svg={closeIconSvg} size={14} />
           </button>

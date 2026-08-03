@@ -1,5 +1,9 @@
-import { type Extension, EditorState } from '@codemirror/state';
-import { batch, computed } from '@preact/signals';
+import {
+  type Extension,
+  EditorSelection,
+  EditorState,
+} from '@codemirror/state';
+import { type ReadonlySignal, batch, computed } from '@preact/signals';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message } from '@tauri-apps/plugin-dialog';
 import { readTextFile, stat } from '@tauri-apps/plugin-fs';
@@ -35,6 +39,16 @@ interface Status {
   lineEnding: ReturnType<typeof lineEndings.getStatus>;
 }
 
+interface SelectionRangeRecord {
+  anchor: number;
+  head: number;
+}
+
+interface SelectionRecord {
+  ranges: SelectionRangeRecord[];
+  main: number;
+}
+
 /** IndexedDB 中用于恢复 Buffer 的记录，isDirty 由 data 和 baseline 计算。 */
 interface BufferRecord {
   id: string;
@@ -42,6 +56,8 @@ interface BufferRecord {
   path: string | null;
   /** 包含原始换行符的当前文本。 */
   data: string;
+  /** 每个光标和选区的位置。 */
+  selection: SelectionRecord;
   /** 用于恢复 dirty 状态的磁盘文本基线。 */
   baseline: string;
   /** 没有相邻换行可参考时使用的换行符。 */
@@ -51,7 +67,9 @@ interface BufferRecord {
   createdAt: number;
 }
 
-const db = useDatabase<BufferRecord>('buffers');
+const CURRENT_SESSION_ID = 'current';
+const bufferDatabase = useDatabase<BufferRecord>('buffers');
+const sessionDatabase = useDatabase<string>('sessions');
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /*
@@ -88,47 +106,50 @@ const EDITOR_EXTENSIONS: Extension[] = [
   gutter,
   lineEndings,
   minimalSetup,
-  snapshot({
-    onUpdate: (view, docChanged) => {
-      const id = activeTabId.value;
+  snapshot(update => {
+    const { view, docChanged, selectionSet } = update;
+    const id = activeTabId.value;
 
-      if (!id) {
-        throw new Error('Editor updated without active buffer');
-      }
-      const buffer = buffers.peek().find(buffer => buffer.id === id);
+    if (!id) {
+      throw new Error('Editor updated without active buffer');
+    }
+    const buffer = getBuffer(id);
 
-      if (!buffer) {
-        throw new Error(`Buffer ${id} not found`);
-      }
-      updateBuffer(
-        id,
-        docChanged
-          ? {
-              state: view.state,
-              isDirty: lineEndings.serialize(view.state) !== buffer.baseline,
-            }
-          : { state: view.state },
-      );
+    updateBuffer(
+      id,
+      docChanged
+        ? {
+            state: view.state,
+            isDirty: lineEndings.serialize(view.state) !== buffer.baseline,
+          }
+        : { state: view.state },
+    );
 
-      if (!docChanged) {
-        return;
-      }
-      scheduleBufferSave(id);
-    },
+    if (!docChanged && !selectionSet) {
+      return;
+    }
+    scheduleBufferSave(id);
   }),
 ];
 
-// 获取 EditorView，传 false 时允许尚未初始化。
-function getView(): EditorView;
-function getView(isRequired: false): EditorView | null;
-function getView(isRequired = true): EditorView | null {
-  if (useEditor.view) {
-    return useEditor.view;
+// 获取指定 buffer，不存在说明编辑器状态已失效。
+function getBuffer(id: string) {
+  const buffer = buffers.peek().find(buffer => buffer.id === id) ?? null;
+
+  if (!buffer) {
+    throw new Error(`Buffer ${id} not found`);
   }
-  if (!isRequired) {
-    return null;
+  return buffer;
+}
+
+// 获取已经初始化的 EditorView。
+function getView() {
+  const view = useEditor.view;
+
+  if (!view) {
+    throw new Error('Editor not initialized');
   }
-  throw new Error('Editor not initialized');
+  return view;
 }
 
 // 将不同来源的异常整理成可读文本。
@@ -136,29 +157,46 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-// 将 EditorState 应用到 EditorView。
-// openTab 可能早于 EditorView 挂载，init() 会从 buffer 恢复 state。
-function setState(state: EditorState) {
-  getView(false)?.setState(state);
+// 恢复完整选区，文件缩短时把位置收回文档末尾。
+function restoreSelection(record: SelectionRecord, docLength: number) {
+  return EditorSelection.create(
+    record.ranges.map(range =>
+      EditorSelection.range(
+        Math.min(range.anchor, docLength),
+        Math.min(range.head, docLength),
+      ),
+    ),
+    record.main,
+  );
+}
+
+// 记录所有光标和选区。
+function serializeSelection(state: EditorState): SelectionRecord {
+  return <SelectionRecord>state.selection.toJSON();
 }
 
 // 从原始文本创建带逐行换行信息的 EditorState。
 function createEditorState(
   data = '',
   fallbackLineEnding: ReturnType<typeof lineEndings.getFallback> | null = null,
+  selection: SelectionRecord | null = null,
 ) {
   const parsed = lineEndings.parse(data, fallbackLineEnding);
 
   return EditorState.create({
     doc: parsed.doc,
+    selection: selection
+      ? restoreSelection(selection, parsed.doc.length)
+      : undefined,
     extensions: [EDITOR_EXTENSIONS, parsed.extension],
   });
 }
 
-// 激活 buffer 并同步 EditorView。
-function activateEditorBuffer(buffer: Buffer) {
+// 激活 buffer 并保存会话入口。
+async function activateEditorBuffer(buffer: Buffer) {
   activateBuffer(buffer.id);
-  setState(buffer.state);
+  useEditor.view?.setState(buffer.state);
+  await persistSession(buffer.id);
 }
 
 // 空白且没有修改的标签可以直接承接文件。
@@ -188,10 +226,9 @@ async function openTab(path: string | null = null) {
     : null;
 
   if (existingBuffer) {
-    activateEditorBuffer(existingBuffer);
+    await activateEditorBuffer(existingBuffer);
     return;
   }
-
   const reusableBufferId =
     path && activeBuffer && isPristineBlank(activeBuffer)
       ? activeBuffer.id
@@ -231,28 +268,37 @@ async function openTab(path: string | null = null) {
   };
 
   if (reusableBuffer) {
-    clearSaveTimer(buffer.id);
     updateBuffer(buffer.id, buffer);
   } else {
     addBuffer(buffer);
   }
 
-  activateEditorBuffer(buffer);
+  await activateEditorBuffer(buffer);
+  clearSaveTimer(buffer.id);
   await persistBuffer(buffer);
 }
 
 // 将运行时 buffer 转成 BufferRecord 后写入 IndexedDB。
 async function persistBuffer(buffer: Buffer) {
-  await db.put({
-    id: buffer.id,
-    path: buffer.path,
-    data: lineEndings.serialize(buffer.state),
-    baseline: buffer.baseline,
-    fallbackLineEnding: lineEndings.getFallback(buffer.state),
-    mtime: buffer.mtime,
-    size: buffer.size,
-    createdAt: buffer.createdAt,
-  });
+  await bufferDatabase.put(
+    {
+      id: buffer.id,
+      path: buffer.path,
+      data: lineEndings.serialize(buffer.state),
+      selection: serializeSelection(buffer.state),
+      baseline: buffer.baseline,
+      fallbackLineEnding: lineEndings.getFallback(buffer.state),
+      mtime: buffer.mtime,
+      size: buffer.size,
+      createdAt: buffer.createdAt,
+    },
+    buffer.id,
+  );
+}
+
+// 保存活动 buffer。
+async function persistSession(activeBufferId: string) {
+  await sessionDatabase.put(activeBufferId, CURRENT_SESSION_ID);
 }
 
 // 取消还没开始的 buffer 保存。
@@ -274,12 +320,7 @@ function scheduleBufferSave(id: string) {
     id,
     setTimeout(async () => {
       saveTimers.delete(id);
-      const buffer = buffers.peek().find(buffer => buffer.id === id);
-
-      if (!buffer) {
-        throw new Error(`Buffer ${id} not found`);
-      }
-      await persistBuffer(buffer);
+      await persistBuffer(getBuffer(id));
     }, 250),
   );
 }
@@ -290,12 +331,18 @@ function scheduleBufferSave(id: string) {
  * @returns 无返回值
  */
 export async function flushBuffers() {
-  await Promise.all(
-    buffers.peek().map(buffer => {
+  const activeBufferId = activeTabId.peek();
+
+  if (!activeBufferId) {
+    throw new Error('Cannot flush session without active buffer');
+  }
+  await Promise.all([
+    ...buffers.peek().map(buffer => {
       clearSaveTimer(buffer.id);
       return persistBuffer(buffer);
     }),
-  );
+    persistSession(activeBufferId),
+  ]);
 }
 
 /**
@@ -304,7 +351,8 @@ export async function flushBuffers() {
  * @returns 无返回值
  */
 export async function restoreBuffers() {
-  const records = await db.getAll();
+  const records = await bufferDatabase.getAll();
+  const activeBufferId = await sessionDatabase.get(CURRENT_SESSION_ID);
 
   records.sort((first, second) => first.createdAt - second.createdAt);
 
@@ -338,7 +386,7 @@ export async function restoreBuffers() {
         size = null;
       }
     }
-    const state = createEditorState(data, fallbackLineEnding);
+    const state = createEditorState(data, fallbackLineEnding, record.selection);
 
     addBuffer({
       id: record.id,
@@ -353,7 +401,11 @@ export async function restoreBuffers() {
   }
 
   if (buffers.value.length > 0) {
-    activateBuffer(buffers.value.at(-1)!.id);
+    if (!activeBufferId) {
+      throw new Error('Buffers restored without active buffer ID');
+    }
+    const activeBuffer = getBuffer(activeBufferId);
+    activateBuffer(activeBuffer.id);
     return;
   }
 
@@ -388,12 +440,7 @@ async function confirmBufferClose(buffer: Buffer) {
   if (!(await saveFile(id))) {
     return false;
   }
-  const currentBuffer = buffers.peek().find(buffer => buffer.id === id);
-
-  if (!currentBuffer) {
-    throw new Error(`Buffer ${id} not found`);
-  }
-  return !currentBuffer.isDirty;
+  return !getBuffer(id).isDirty;
 }
 
 // 多个 dirty 标签先统一确认，需要检查时再逐个处理。
@@ -450,7 +497,7 @@ async function closeWindow() {
   for (const buffer of openBuffers) {
     clearSaveTimer(buffer.id);
   }
-  await db.clear();
+  await bufferDatabase.clear();
   batch(() => {
     for (const buffer of openBuffers) {
       removeBuffer(buffer.id);
@@ -482,9 +529,8 @@ async function closeTab(id: string | null = activeTabId.value) {
   if (!(await confirmBufferClose(buffer))) {
     return;
   }
-
   clearSaveTimer(id);
-  await db.delete(id);
+  await bufferDatabase.delete(id);
   removeBuffer(id);
 
   if (id === activeTabId.value) {
@@ -492,7 +538,7 @@ async function closeTab(id: string | null = activeTabId.value) {
     const nextBuffer = remaining[Math.min(index, remaining.length - 1)] ?? null;
 
     if (nextBuffer) {
-      activateEditorBuffer(nextBuffer);
+      await activateEditorBuffer(nextBuffer);
     } else {
       activateBuffer(null);
       await openTab();
@@ -506,13 +552,8 @@ async function closeTab(id: string | null = activeTabId.value) {
  * @param id - buffer ID
  * @returns 无返回值
  */
-function switchTab(id: string) {
-  const buffer = buffers.value.find(buffer => buffer.id === id);
-
-  if (!buffer) {
-    throw new Error(`Buffer ${id} not found`);
-  }
-  activateEditorBuffer(buffer);
+async function switchTab(id: string) {
+  await activateEditorBuffer(getBuffer(id));
 }
 
 /**
@@ -539,11 +580,7 @@ async function saveFile(id: string | null = activeTabId.value) {
   if (!id) {
     throw new Error('Cannot save file without active buffer');
   }
-  const buffer = buffers.value.find(buffer => buffer.id === id);
-
-  if (!buffer) {
-    throw new Error(`Buffer ${id} not found`);
-  }
+  const buffer = getBuffer(id);
   const data = lineEndings.serialize(buffer.state);
   let filePath = buffer.path;
 
@@ -566,11 +603,7 @@ async function saveFile(id: string | null = activeTabId.value) {
     return false;
   }
 
-  const currentBuffer = buffers.peek().find(buffer => buffer.id === id);
-
-  if (!currentBuffer) {
-    throw new Error(`Buffer ${id} not found`);
-  }
+  const currentBuffer = getBuffer(id);
   const changes = {
     path: filePath,
     baseline: data,
@@ -652,7 +685,7 @@ export function useEditor() {
     focus,
     selectLineAt,
     tabs,
-    activeTabId,
+    activeTabId: <ReadonlySignal<string | null>>activeTabId,
     status,
     openTab,
     closeTab,

@@ -12,19 +12,11 @@ if (!parent) {
   throw new Error('Parent element "#app" is not found');
 }
 await listen('app-exit-requested', async () => {
-  try {
-    await flushBuffers();
-    await exit(0);
-  } catch (error) {
-    console.error('Failed to save session before exit', error);
-  }
+  await flushBuffers();
+  await exit(0);
 });
 await listen('window-close-requested', async () => {
-  try {
-    await useEditor().closeWindow();
-  } catch (error) {
-    console.error('Failed to close window', error);
-  }
+  await useEditor().closeWindow();
 });
 await restoreBuffers();
 render(<App />, parent);

@@ -24,19 +24,11 @@ export async function writeFile(path: string, data: string): Promise<void> {
 }
 
 /**
- * 弹出另存为对话框，写出到选定路径。
+ * 弹出另存为对话框。
  * 取消时返回 null。
  *
- * @param data - 要写入的内容
  * @returns 选择的保存路径，取消时为 null
  */
-export async function pickSaveFile(data: string): Promise<string | null> {
-  const path = await save();
-
-  if (!path) {
-    return null;
-  }
-  await writeTextFile(path, data);
-
-  return path;
+export async function pickSaveFile(): Promise<string | null> {
+  return (await save()) ?? null;
 }

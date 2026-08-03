@@ -15,7 +15,7 @@ export const HotkeysContext = createContext<HotkeysContextValue | null>(null);
 
 const commandModifierNames = ['mod', 'cmd', 'meta'];
 const ignoredKeys = ['Unidentified', 'Control', 'Alt', 'Shift', 'Meta'];
-const isMacOS = /Mac/.test(navigator.platform);
+const isMac = navigator.platform.startsWith('Mac');
 const registry = new Map<string, HotkeyHandler>();
 
 // 单字符按键统一为小写。
@@ -44,8 +44,8 @@ function normalize(hotkey: string): string {
 
 function getHotkey(event: KeyboardEvent): string | null {
   const { key, ctrlKey, altKey, metaKey, shiftKey } = event;
-  const isCommandModifierPressed = isMacOS ? metaKey : ctrlKey;
-  const isUnsupportedModifierPressed = isMacOS ? ctrlKey : metaKey;
+  const isCommandModifierPressed = isMac ? metaKey : ctrlKey;
+  const isUnsupportedModifierPressed = isMac ? ctrlKey : metaKey;
 
   if (
     event.defaultPrevented ||

@@ -1,12 +1,18 @@
 import {
   type Extension,
+  type Text,
   EditorSelection,
   EditorState,
 } from '@codemirror/state';
-import { type ReadonlySignal, batch, computed } from '@preact/signals';
+import { type ReadonlySignal, batch, computed, signal } from '@preact/signals';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message } from '@tauri-apps/plugin-dialog';
-import { readTextFile, stat } from '@tauri-apps/plugin-fs';
+import {
+  type UnwatchFn,
+  readTextFile,
+  stat,
+  watch,
+} from '@tauri-apps/plugin-fs';
 import { EditorView, minimalSetup } from 'codemirror';
 
 import { gutter } from '@/extensions/gutter';
@@ -19,6 +25,7 @@ import {
   activeTabId,
   addBuffer,
   buffers,
+  moveBuffer,
   removeBuffer,
   tabs,
   updateBuffer,
@@ -49,6 +56,13 @@ interface SelectionRecord {
   main: number;
 }
 
+interface EditorSession {
+  activeTabId: string;
+  orderedTabIds: string[];
+}
+
+type TabDropPosition = 'before' | 'after';
+
 /** IndexedDB 中用于恢复 Buffer 的记录，isDirty 由 data 和 baseline 计算。 */
 interface BufferRecord {
   id: string;
@@ -64,13 +78,13 @@ interface BufferRecord {
   fallbackLineEnding: ReturnType<typeof lineEndings.getFallback>;
   mtime: number | null;
   size: number | null;
-  createdAt: number;
 }
 
 const CURRENT_SESSION_ID = 'current';
 const bufferDatabase = useDatabase<BufferRecord>('buffers');
-const sessionDatabase = useDatabase<string>('sessions');
+const sessionDatabase = useDatabase<EditorSession>('sessions');
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const bufferWatchers = new Map<string, UnwatchFn>();
 
 /*
  * https://github.com/tauri-apps/tauri/issues/3125
@@ -89,15 +103,16 @@ const status = computed<Status>(() => {
       lineEnding: 'LF',
     };
   }
-  const position = buffer.state.selection.main.head;
-  const line = buffer.state.doc.lineAt(position);
+  const state = buffer.state.value;
+  const position = state.selection.main.head;
+  const line = state.doc.lineAt(position);
 
   return {
     path: buffer.path,
     line: line.number,
     column: position - line.from + 1,
     encoding: 'UTF-8',
-    lineEnding: lineEndings.getStatus(buffer.state),
+    lineEnding: lineEndings.getStatus(state),
   };
 });
 
@@ -114,16 +129,18 @@ const EDITOR_EXTENSIONS: Extension[] = [
       throw new Error('Editor updated without active buffer');
     }
     const buffer = getBuffer(id);
+    const state = view.state;
+    const isDirty = docChanged
+      ? hasUnsavedChanges(state, buffer.baselineDoc, buffer.baseline)
+      : buffer.isDirty;
 
-    updateBuffer(
-      id,
-      docChanged
-        ? {
-            state: view.state,
-            isDirty: lineEndings.serialize(view.state) !== buffer.baseline,
-          }
-        : { state: view.state },
-    );
+    batch(() => {
+      buffer.state.value = state;
+
+      if (isDirty !== buffer.isDirty) {
+        updateBuffer(id, { isDirty });
+      }
+    });
 
     if (!docChanged && !selectionSet) {
       return;
@@ -140,6 +157,17 @@ function getBuffer(id: string) {
     throw new Error(`Buffer ${id} not found`);
   }
   return buffer;
+}
+
+// 先比较共享文档，内容相同时再核对原始换行。
+function hasUnsavedChanges(
+  state: EditorState,
+  baselineDoc: Text,
+  baseline: string,
+) {
+  return (
+    !baselineDoc.eq(state.doc) || lineEndings.serialize(state) !== baseline
+  );
 }
 
 // 获取已经初始化的 EditorView。
@@ -192,20 +220,120 @@ function createEditorState(
   });
 }
 
+// 接受最新磁盘内容，reload 时替换文本，keep 时只更新保存基线。
+async function acceptDiskChange(
+  buffer: Buffer,
+  data: string,
+  fileStat: Awaited<ReturnType<typeof stat>>,
+  action: 'Reload' | 'Keep Changes',
+) {
+  const isReload = action === 'Reload';
+  const currentState = buffer.state.peek();
+  const state = isReload
+    ? createEditorState(data, null, serializeSelection(currentState))
+    : currentState;
+  const baselineDoc = isReload ? state.doc : lineEndings.parse(data).doc;
+  const changes = {
+    baseline: data,
+    baselineDoc,
+    isDirty: isReload ? false : hasUnsavedChanges(state, baselineDoc, data),
+    mtime: fileStat.mtime?.getTime() ?? null,
+    size: fileStat.size ?? null,
+  };
+
+  batch(() => {
+    if (isReload) {
+      buffer.state.value = state;
+    }
+    updateBuffer(buffer.id, changes);
+  });
+
+  if (isReload && activeTabId.peek() === buffer.id) {
+    useEditor.view?.setState(state);
+  }
+  clearSaveTimer(buffer.id);
+  await persistBuffer({ ...buffer, ...changes });
+}
+
+// 处理 watcher 发来的磁盘文本变化。
+async function handleDiskChange(id: string, path: string) {
+  let data: string;
+  let fileStat: Awaited<ReturnType<typeof stat>>;
+
+  try {
+    data = await readTextFile(path);
+    fileStat = await stat(path);
+  } catch {
+    // 文件缺失状态留给后续功能统一处理。
+    return;
+  }
+  const buffer =
+    buffers
+      .peek()
+      .find(current => current.id === id && current.path === path) ?? null;
+
+  if (!buffer || data === buffer.baseline) {
+    return;
+  }
+  if (!buffer.isDirty) {
+    await acceptDiskChange(buffer, data, fileStat, 'Reload');
+    return;
+  }
+  if (lineEndings.serialize(buffer.state.peek()) === data) {
+    await acceptDiskChange(buffer, data, fileStat, 'Keep Changes');
+    return;
+  }
+  const action = await message(
+    `"${getFilename(path)}" has changed on disk. Reload it and discard your unsaved changes?`,
+    {
+      title: 'File Changed',
+      kind: 'warning',
+      buttons: { ok: 'Reload', cancel: 'Keep Changes' },
+    },
+  );
+
+  await acceptDiskChange(
+    buffer,
+    data,
+    fileStat,
+    action === 'Reload' ? 'Reload' : 'Keep Changes',
+  );
+}
+
+// 监听关联文件，buffer 关闭前保持 watcher 有效。
+async function watchBuffer(buffer: Buffer) {
+  if (!buffer.path || bufferWatchers.has(buffer.id)) {
+    return;
+  }
+  const path = buffer.path;
+  const unwatch = await watch(
+    path,
+    async () => {
+      await handleDiskChange(buffer.id, path);
+    },
+    { delayMs: 300 },
+  );
+
+  bufferWatchers.set(buffer.id, unwatch);
+}
+
+// 停止监听已经关闭的 buffer。
+function unwatchBuffer(id: string) {
+  bufferWatchers.get(id)?.();
+  bufferWatchers.delete(id);
+}
+
 // 激活 buffer 并保存会话入口。
 async function activateEditorBuffer(buffer: Buffer) {
   activateBuffer(buffer.id);
-  useEditor.view?.setState(buffer.state);
-  await persistSession(buffer.id);
+  useEditor.view?.setState(buffer.state.peek());
+  useEditor.view?.focus();
+  await persistSession();
 }
 
-// 空白且没有修改的标签可以直接承接文件。
-function isPristineBlank(buffer: Buffer) {
-  return (
-    buffer.path === null &&
-    buffer.state.doc.length === 0 &&
-    buffer.baseline === ''
-  );
+// 判断 buffer 是否是没有文本的 Untitled。
+function isEmptyUntitled(buffer: Buffer) {
+  return buffer.path === null && buffer.state.peek().doc.length === 0;
 }
 
 /**
@@ -218,7 +346,7 @@ async function openTab(path: string | null = null) {
   const activeBuffer =
     buffers.peek().find(buffer => buffer.id === activeTabId.peek()) ?? null;
 
-  if (!path && activeBuffer && isPristineBlank(activeBuffer)) {
+  if (!path && activeBuffer && isEmptyUntitled(activeBuffer)) {
     return;
   }
   const existingBuffer = path
@@ -230,7 +358,7 @@ async function openTab(path: string | null = null) {
     return;
   }
   const reusableBufferId =
-    path && activeBuffer && isPristineBlank(activeBuffer)
+    path && activeBuffer && isEmptyUntitled(activeBuffer)
       ? activeBuffer.id
       : null;
   let data = '';
@@ -252,19 +380,19 @@ async function openTab(path: string | null = null) {
     ? (buffers
         .peek()
         .find(
-          buffer => buffer.id === reusableBufferId && isPristineBlank(buffer),
+          buffer => buffer.id === reusableBufferId && isEmptyUntitled(buffer),
         ) ?? null)
     : null;
   const state = createEditorState(data);
   const buffer: Buffer = {
     id: reusableBuffer?.id ?? crypto.randomUUID(),
     path,
-    state,
+    state: signal(state),
     baseline: data,
+    baselineDoc: state.doc,
     isDirty: false,
     mtime: fileStat?.mtime?.getTime() ?? null,
     size: fileStat?.size ?? null,
-    createdAt: reusableBuffer?.createdAt ?? Date.now(),
   };
 
   if (reusableBuffer) {
@@ -276,29 +404,42 @@ async function openTab(path: string | null = null) {
   await activateEditorBuffer(buffer);
   clearSaveTimer(buffer.id);
   await persistBuffer(buffer);
+  await watchBuffer(buffer);
 }
 
 // 将运行时 buffer 转成 BufferRecord 后写入 IndexedDB。
 async function persistBuffer(buffer: Buffer) {
+  const state = buffer.state.peek();
+
   await bufferDatabase.put(
     {
       id: buffer.id,
       path: buffer.path,
-      data: lineEndings.serialize(buffer.state),
-      selection: serializeSelection(buffer.state),
+      data: lineEndings.serialize(state),
+      selection: serializeSelection(state),
       baseline: buffer.baseline,
-      fallbackLineEnding: lineEndings.getFallback(buffer.state),
+      fallbackLineEnding: lineEndings.getFallback(state),
       mtime: buffer.mtime,
       size: buffer.size,
-      createdAt: buffer.createdAt,
     },
     buffer.id,
   );
 }
 
-// 保存活动 buffer。
-async function persistSession(activeBufferId: string) {
-  await sessionDatabase.put(activeBufferId, CURRENT_SESSION_ID);
+// 保存当前标签和标签顺序。
+async function persistSession() {
+  const sessionActiveTabId = activeTabId.peek();
+
+  if (!sessionActiveTabId) {
+    throw new Error('Cannot persist session without active tab');
+  }
+  await sessionDatabase.put(
+    {
+      activeTabId: sessionActiveTabId,
+      orderedTabIds: buffers.peek().map(buffer => buffer.id),
+    },
+    CURRENT_SESSION_ID,
+  );
 }
 
 // 取消还没开始的 buffer 保存。
@@ -331,17 +472,12 @@ function scheduleBufferSave(id: string) {
  * @returns 无返回值
  */
 export async function flushBuffers() {
-  const activeBufferId = activeTabId.peek();
-
-  if (!activeBufferId) {
-    throw new Error('Cannot flush session without active buffer');
-  }
   await Promise.all([
     ...buffers.peek().map(buffer => {
       clearSaveTimer(buffer.id);
       return persistBuffer(buffer);
     }),
-    persistSession(activeBufferId),
+    persistSession(),
   ]);
 }
 
@@ -352,17 +488,31 @@ export async function flushBuffers() {
  */
 export async function restoreBuffers() {
   const records = await bufferDatabase.getAll();
-  const activeBufferId = await sessionDatabase.get(CURRENT_SESSION_ID);
+  const session = await sessionDatabase.get(CURRENT_SESSION_ID);
 
-  records.sort((first, second) => first.createdAt - second.createdAt);
+  if (records.length === 0) {
+    await openTab();
+    return;
+  }
+  if (!session) {
+    throw new Error('Buffers restored without session');
+  }
+  const recordsById = new Map(records.map(record => [record.id, record]));
 
-  for (const record of records) {
+  for (const id of session.orderedTabIds) {
+    const record = recordsById.get(id) ?? null;
+
+    if (!record) {
+      throw new Error(`Session references missing buffer ${id}`);
+    }
+    recordsById.delete(id);
     let data = record.data;
     let baseline = record.baseline;
     let fallbackLineEnding: ReturnType<typeof lineEndings.getFallback> | null =
       record.fallbackLineEnding;
     let mtime = record.mtime;
     let size = record.size;
+    let isFileAvailable = record.path !== null;
 
     if (record.path) {
       try {
@@ -384,32 +534,35 @@ export async function restoreBuffers() {
         // 磁盘文件暂时不可用时保留会话内容，避免恢复过程丢稿。
         mtime = null;
         size = null;
+        isFileAvailable = false;
       }
     }
     const state = createEditorState(data, fallbackLineEnding, record.selection);
+    const baselineDoc =
+      data === baseline ? state.doc : lineEndings.parse(baseline).doc;
 
-    addBuffer({
+    const buffer: Buffer = {
       id: record.id,
       path: record.path,
-      state,
+      state: signal(state),
       baseline,
+      baselineDoc,
       isDirty: data !== baseline,
       mtime,
       size,
-      createdAt: record.createdAt,
-    });
-  }
+    };
 
-  if (buffers.value.length > 0) {
-    if (!activeBufferId) {
-      throw new Error('Buffers restored without active buffer ID');
+    addBuffer(buffer);
+    if (isFileAvailable) {
+      await watchBuffer(buffer);
     }
-    const activeBuffer = getBuffer(activeBufferId);
-    activateBuffer(activeBuffer.id);
-    return;
   }
 
-  await openTab();
+  if (recordsById.size > 0) {
+    throw new Error('Buffers restored without complete session order');
+  }
+  const activeBuffer = getBuffer(session.activeTabId);
+  activateBuffer(activeBuffer.id);
 }
 
 // dirty 标签关闭前询问保存还是放弃修改。
@@ -496,6 +649,7 @@ async function closeWindow() {
 
   for (const buffer of openBuffers) {
     clearSaveTimer(buffer.id);
+    unwatchBuffer(buffer.id);
   }
   await bufferDatabase.clear();
   batch(() => {
@@ -527,10 +681,12 @@ async function closeTab(id: string | null = activeTabId.value) {
   }
 
   if (!(await confirmBufferClose(buffer))) {
+    useEditor.view?.focus();
     return;
   }
   clearSaveTimer(id);
   await bufferDatabase.delete(id);
+  unwatchBuffer(id);
   removeBuffer(id);
 
   if (id === activeTabId.value) {
@@ -543,6 +699,40 @@ async function closeTab(id: string | null = activeTabId.value) {
       activateBuffer(null);
       await openTab();
     }
+  } else {
+    await persistSession();
+    useEditor.view?.focus();
+  }
+}
+
+/**
+ * 把标签移动到目标标签的前面或后面。
+ *
+ * @param id - 要移动的 buffer ID
+ * @param targetId - 目标 buffer ID
+ * @param position - 相对目标标签的位置
+ * @returns 无返回值
+ */
+async function moveTab(
+  id: string,
+  targetId: string,
+  position: TabDropPosition,
+) {
+  const openBuffers = buffers.peek();
+  const fromIndex = openBuffers.findIndex(buffer => buffer.id === id);
+  const targetIndex = openBuffers.findIndex(buffer => buffer.id === targetId);
+
+  if (fromIndex < 0) {
+    throw new Error(`Buffer ${id} not found`);
+  }
+  if (targetIndex < 0) {
+    throw new Error(`Buffer ${targetId} not found`);
+  }
+  const insertionIndex = targetIndex + (position === 'after' ? 1 : 0);
+  const toIndex = insertionIndex - (fromIndex < insertionIndex ? 1 : 0);
+
+  if (moveBuffer(id, toIndex)) {
+    await persistSession();
   }
 }
 
@@ -581,7 +771,9 @@ async function saveFile(id: string | null = activeTabId.value) {
     throw new Error('Cannot save file without active buffer');
   }
   const buffer = getBuffer(id);
-  const data = lineEndings.serialize(buffer.state);
+  const state = buffer.state.peek();
+  const data = lineEndings.serialize(state);
+  const baselineDoc = state.doc;
   let filePath = buffer.path;
 
   if (!filePath) {
@@ -604,10 +796,12 @@ async function saveFile(id: string | null = activeTabId.value) {
   }
 
   const currentBuffer = getBuffer(id);
+  const currentState = currentBuffer.state.peek();
   const changes = {
     path: filePath,
     baseline: data,
-    isDirty: lineEndings.serialize(currentBuffer.state) !== data,
+    baselineDoc,
+    isDirty: hasUnsavedChanges(currentState, baselineDoc, data),
     mtime: fileStat.mtime?.getTime() ?? null,
     size: fileStat.size ?? null,
   };
@@ -618,6 +812,7 @@ async function saveFile(id: string | null = activeTabId.value) {
     ...currentBuffer,
     ...changes,
   });
+  await watchBuffer({ ...currentBuffer, ...changes });
   return true;
 }
 
@@ -645,7 +840,7 @@ export function useEditor() {
       throw new Error('Editor initialized without active buffer');
     }
     useEditor.view = new EditorView({
-      state: buffer.state,
+      state: buffer.state.peek(),
       parent: container,
     });
   }
@@ -691,6 +886,7 @@ export function useEditor() {
     closeTab,
     closeWindow,
     switchTab,
+    moveTab,
     openFile,
     saveFile,
   };

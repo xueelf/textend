@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 
-import { EditorState } from '@codemirror/state';
+import { type Transaction, EditorState } from '@codemirror/state';
+import { type ViewUpdate, EditorView } from '@codemirror/view';
+import { signal } from '@preact/signals';
 
 import { lineEndings } from '@/extensions/line-endings';
 import {
@@ -9,7 +11,6 @@ import {
   addBuffer,
   buffers,
   removeBuffer,
-  updateBuffer,
 } from '@/stores/editor';
 
 interface StoredSelectionRange {
@@ -31,19 +32,37 @@ interface StoredBuffer {
   fallbackLineEnding: 'LF' | 'CRLF' | 'CR';
   mtime: number | null;
   size: number | null;
-  createdAt: number;
+}
+
+interface StoredSession {
+  activeTabId: string;
+  orderedTabIds: string[];
+}
+
+interface FileWatcher {
+  callback: () => Promise<void>;
+  unwatch: ReturnType<typeof mock>;
 }
 
 let dialogResult = 'Cancel';
 let savePath: string | null = null;
 let storedBuffers: StoredBuffer[] = [];
-let storedActiveBufferId: string | null = null;
+let storedSession: StoredSession | null = null;
+const fileWatchers = new Map<string, FileWatcher>();
 
 const messageDialog = mock(async () => dialogResult);
 const openDialog = mock(async () => null);
 const saveDialog = mock(async () => savePath);
 const readTextFile = mock(async () => '');
 const statFile = mock(async () => ({ mtime: new Date(0), size: 5 }));
+const watchFile = mock(async (path: string, callback: () => Promise<void>) => {
+  const unwatch = mock(() => {
+    fileWatchers.delete(path);
+  });
+
+  fileWatchers.set(path, { callback, unwatch });
+  return unwatch;
+});
 const writeTextFile = mock(async () => undefined);
 const hideWindow = mock(async () => undefined);
 const clearBufferRecords = mock(async () => undefined);
@@ -54,10 +73,10 @@ const putBufferRecord = mock(async (record: StoredBuffer, key: IDBValidKey) => {
   }
   return key;
 });
-const getSessionRecord = mock(async () => storedActiveBufferId);
+const getSessionRecord = mock(async () => storedSession);
 const putSessionRecord = mock(
-  async (activeBufferId: string, key: IDBValidKey) => {
-    storedActiveBufferId = activeBufferId;
+  async (session: StoredSession, key: IDBValidKey) => {
+    storedSession = session;
     return key;
   },
 );
@@ -75,6 +94,7 @@ mock.module('@tauri-apps/plugin-dialog', () => ({
 mock.module('@tauri-apps/plugin-fs', () => ({
   readTextFile,
   stat: statFile,
+  watch: watchFile,
   writeTextFile,
 }));
 
@@ -124,7 +144,6 @@ function createStoredBuffer(data: string, baseline: string): StoredBuffer {
     fallbackLineEnding: 'LF',
     mtime: 0,
     size: 5,
-    createdAt: 0,
   };
 }
 
@@ -133,25 +152,30 @@ function createBuffers(
   isDirty: boolean,
   path: string | null = '/tmp/draft.txt',
 ) {
+  const data = 'draft';
+  const baseline = isDirty ? 'saved' : data;
+  const targetState = createState(data);
+  const activeState = createState();
   const target: Buffer = {
     id: crypto.randomUUID(),
     path,
-    state: createState('draft'),
-    baseline: isDirty ? 'saved' : 'draft',
+    state: signal(targetState),
+    baseline,
+    baselineDoc:
+      baseline === data ? targetState.doc : lineEndings.parse(baseline).doc,
     isDirty,
     mtime: 0,
     size: 5,
-    createdAt: 0,
   };
   const active: Buffer = {
     id: crypto.randomUUID(),
     path: null,
-    state: createState(),
+    state: signal(activeState),
     baseline: '',
+    baselineDoc: activeState.doc,
     isDirty: false,
     mtime: null,
     size: null,
-    createdAt: 1,
   };
 
   addBuffer(target);
@@ -160,23 +184,49 @@ function createBuffers(
   return target;
 }
 
-// 创建指定顺序的标签。
-function createBuffer(data: string, createdAt: number): Buffer {
+// 创建测试标签。
+function createBuffer(data: string): Buffer {
+  const state = createState(data);
+
   return {
     id: crypto.randomUUID(),
     path: null,
-    state: createState(data),
+    state: signal(state),
     baseline: data,
+    baselineDoc: state.doc,
     isDirty: false,
     mtime: null,
     size: null,
-    createdAt,
   };
 }
 
 // 检查目标 buffer 是否仍然存在。
 function hasBuffer(id: string) {
   return buffers.peek().some(buffer => buffer.id === id);
+}
+
+// 触发 EditorState 中注册的 update listener。
+function dispatchTransaction(transaction: Transaction) {
+  const update = <ViewUpdate>(<unknown>{
+    view: { state: transaction.state },
+    transactions: [transaction],
+    docChanged: transaction.docChanged,
+    selectionSet: transaction.selection !== undefined,
+  });
+
+  for (const listener of transaction.state.facet(EditorView.updateListener)) {
+    listener(update);
+  }
+}
+
+// 模拟 Tauri 发送文件变化事件。
+async function notifyFileChange(path: string) {
+  const watcher = fileWatchers.get(path) ?? null;
+
+  if (!watcher) {
+    throw new Error(`File watcher for ${path} not found`);
+  }
+  await watcher.callback();
 }
 
 beforeEach(() => {
@@ -187,7 +237,8 @@ beforeEach(() => {
   dialogResult = 'Cancel';
   savePath = null;
   storedBuffers = [];
-  storedActiveBufferId = null;
+  storedSession = null;
+  fileWatchers.clear();
   mock.clearAllMocks();
 });
 
@@ -196,7 +247,10 @@ describe('restoreBuffers', () => {
     const storedBuffer = createStoredBuffer('saved', 'saved');
 
     storedBuffers = [storedBuffer];
-    storedActiveBufferId = storedBuffer.id;
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 7 });
     readTextFile.mockResolvedValueOnce('changed');
 
@@ -204,7 +258,12 @@ describe('restoreBuffers', () => {
 
     expect(statFile).toHaveBeenCalledTimes(1);
     expect(readTextFile).toHaveBeenCalledTimes(1);
-    expect(buffers.peek()[0]?.state.doc.toString()).toBe('changed');
+    expect(watchFile).toHaveBeenCalledWith(
+      storedBuffer.path,
+      expect.any(Function),
+      { delayMs: 300 },
+    );
+    expect(buffers.peek()[0]?.state.peek().doc.toString()).toBe('changed');
     expect(buffers.peek()[0]?.isDirty).toBe(false);
   });
 
@@ -212,33 +271,40 @@ describe('restoreBuffers', () => {
     const storedBuffer = createStoredBuffer('draft', 'saved');
 
     storedBuffers = [storedBuffer];
-    storedActiveBufferId = storedBuffer.id;
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 7 });
 
     await restoreBuffers();
 
     expect(statFile).toHaveBeenCalledTimes(1);
     expect(readTextFile).not.toHaveBeenCalled();
-    expect(buffers.peek()[0]?.state.doc.toString()).toBe('draft');
+    expect(watchFile).toHaveBeenCalledWith(
+      storedBuffer.path,
+      expect.any(Function),
+      { delayMs: 300 },
+    );
+    expect(buffers.peek()[0]?.state.peek().doc.toString()).toBe('draft');
     expect(buffers.peek()[0]?.isDirty).toBe(true);
   });
 
-  test('restores the active tab and selection', async () => {
-    const firstBuffer = {
-      ...createStoredBuffer('first', 'first'),
-      createdAt: 0,
-    };
+  test('restores tab order, active tab, and selection', async () => {
+    const firstBuffer = createStoredBuffer('first', 'first');
     const secondBuffer = {
       ...createStoredBuffer('second', 'second'),
       selection: {
         ranges: [{ anchor: 2, head: 4 }],
         main: 0,
       },
-      createdAt: 1,
     };
 
     storedBuffers = [firstBuffer, secondBuffer];
-    storedActiveBufferId = secondBuffer.id;
+    storedSession = {
+      activeTabId: secondBuffer.id,
+      orderedTabIds: [secondBuffer.id, firstBuffer.id],
+    };
 
     await restoreBuffers();
 
@@ -246,9 +312,12 @@ describe('restoreBuffers', () => {
       .peek()
       .find(buffer => buffer.id === secondBuffer.id);
 
+    expect(buffers.peek().map(buffer => buffer.id)).toEqual(
+      storedSession.orderedTabIds,
+    );
     expect(useEditor().activeTabId.peek()).toBe(secondBuffer.id);
-    expect(restoredBuffer?.state.selection.main.anchor).toBe(2);
-    expect(restoredBuffer?.state.selection.main.head).toBe(4);
+    expect(restoredBuffer?.state.peek().selection.main.anchor).toBe(2);
+    expect(restoredBuffer?.state.peek().selection.main.head).toBe(4);
   });
 
   test('keeps a restored selection inside a shortened file', async () => {
@@ -261,33 +330,38 @@ describe('restoreBuffers', () => {
     };
 
     storedBuffers = [storedBuffer];
-    storedActiveBufferId = storedBuffer.id;
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 1 });
     readTextFile.mockResolvedValueOnce('x');
 
     await restoreBuffers();
 
-    expect(buffers.peek()[0]?.state.selection.main.head).toBe(1);
+    expect(buffers.peek()[0]?.state.peek().selection.main.head).toBe(1);
   });
 });
 
 describe('flushBuffers', () => {
   test('saves every current buffer before exit', async () => {
     const activeBuffer = createBuffers(false);
-    const state = activeBuffer.state.update({
+    const state = activeBuffer.state.peek().update({
       selection: { anchor: 2, head: 4 },
     }).state;
 
-    updateBuffer(activeBuffer.id, { state });
+    activeBuffer.state.value = state;
     activateBuffer(activeBuffer.id);
-    const bufferIds = buffers.peek().map(buffer => buffer.id);
+    const orderedTabIds = buffers.peek().map(buffer => buffer.id);
 
     await flushBuffers();
 
     expect(putBufferRecord.mock.calls.map(([record]) => record.id)).toEqual(
-      bufferIds,
+      orderedTabIds,
     );
-    expect(putBufferRecord.mock.calls.map(([, key]) => key)).toEqual(bufferIds);
+    expect(putBufferRecord.mock.calls.map(([, key]) => key)).toEqual(
+      orderedTabIds,
+    );
     expect(putBufferRecord.mock.calls[0]?.[0]).not.toHaveProperty('isDirty');
     expect(
       putBufferRecord.mock.calls.find(
@@ -301,14 +375,238 @@ describe('flushBuffers', () => {
     });
     expect(putBufferRecord.mock.calls[0]?.[0]).not.toHaveProperty('isActive');
     expect(putSessionRecord).toHaveBeenLastCalledWith(
-      activeBuffer.id,
+      {
+        activeTabId: activeBuffer.id,
+        orderedTabIds,
+      },
       'current',
     );
   });
 });
 
+describe('editor updates', () => {
+  test('keeps high-frequency state changes out of tab metadata', async () => {
+    const editor = useEditor();
+
+    await editor.openTab();
+    const originalSerialize = lineEndings.serialize;
+    const serialize = mock(originalSerialize);
+
+    lineEndings.serialize = serialize;
+
+    try {
+      const [buffer = null] = buffers.peek();
+
+      if (!buffer) {
+        throw new Error('Test buffer not found');
+      }
+      const state = buffer.state;
+
+      dispatchTransaction(
+        state.peek().update({ changes: { from: 0, insert: 'a' } }),
+      );
+
+      expect(serialize).not.toHaveBeenCalled();
+      expect(editor.tabs.value[0]?.isModified).toBe(true);
+
+      const dirtyTabs = editor.tabs.value;
+
+      dispatchTransaction(
+        state.peek().update({ changes: { from: 1, insert: 'b' } }),
+      );
+      expect(editor.tabs.value).toBe(dirtyTabs);
+      expect(serialize).not.toHaveBeenCalled();
+
+      dispatchTransaction(state.peek().update({ selection: { anchor: 2 } }));
+      expect(editor.status.value.column).toBe(3);
+      expect(editor.tabs.value).toBe(dirtyTabs);
+
+      dispatchTransaction(state.peek().update({ changes: { from: 0, to: 2 } }));
+      expect(serialize).toHaveBeenCalledTimes(1);
+      expect(editor.tabs.value[0]?.isModified).toBe(false);
+    } finally {
+      lineEndings.serialize = originalSerialize;
+      await flushBuffers();
+    }
+  });
+});
+
+describe('external file changes', () => {
+  test('reloads a clean background buffer without switching tabs', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+    const targetId = editor.activeTabId.peek();
+
+    await editor.openTab();
+    const activeId = editor.activeTabId.peek();
+
+    readTextFile.mockResolvedValueOnce('changed\r\ntext');
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 13 });
+    await notifyFileChange('/tmp/draft.txt');
+
+    const target =
+      buffers.peek().find(buffer => buffer.id === targetId) ?? null;
+
+    if (!target) {
+      throw new Error('Test buffer not found');
+    }
+    expect(editor.activeTabId.peek()).toBe(activeId);
+    expect(lineEndings.serialize(target.state.peek())).toBe('changed\r\ntext');
+    expect(target).toMatchObject({
+      baseline: 'changed\r\ntext',
+      isDirty: false,
+      mtime: 2,
+      size: 13,
+    });
+    expect(messageDialog).not.toHaveBeenCalled();
+  });
+
+  test('updates the EditorView when the clean buffer is active', async () => {
+    const editor = useEditor();
+    const setState = mock(() => undefined);
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+    useEditor.view = <EditorView>(<unknown>{ setState });
+
+    try {
+      readTextFile.mockResolvedValueOnce('changed');
+      statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 7 });
+      await notifyFileChange('/tmp/draft.txt');
+
+      const [buffer = null] = buffers.peek();
+
+      expect(setState).toHaveBeenCalledWith(buffer?.state.peek());
+    } finally {
+      useEditor.view = null;
+    }
+  });
+
+  test('keeps local edits and accepts the new disk baseline', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    const [buffer = null] = buffers.peek();
+
+    if (!buffer) {
+      throw new Error('Test buffer not found');
+    }
+    dispatchTransaction(
+      buffer.state.peek().update({ changes: { from: 5, insert: ' draft' } }),
+    );
+    const localState = buffer.state.peek();
+
+    dialogResult = 'Keep Changes';
+    readTextFile.mockResolvedValueOnce('external');
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 8 });
+    await notifyFileChange('/tmp/draft.txt');
+
+    const currentBuffer =
+      buffers.peek().find(current => current.id === buffer.id) ?? null;
+
+    expect(currentBuffer?.state.peek()).toBe(localState);
+    expect(currentBuffer).toMatchObject({
+      baseline: 'external',
+      isDirty: true,
+      mtime: 2,
+      size: 8,
+    });
+    expect(messageDialog).toHaveBeenCalledWith(
+      '"draft.txt" has changed on disk. Reload it and discard your unsaved changes?',
+      {
+        title: 'File Changed',
+        kind: 'warning',
+        buttons: { ok: 'Reload', cancel: 'Keep Changes' },
+      },
+    );
+  });
+
+  test('reloads a dirty buffer after confirmation', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    const [buffer = null] = buffers.peek();
+
+    if (!buffer) {
+      throw new Error('Test buffer not found');
+    }
+    dispatchTransaction(
+      buffer.state.peek().update({ changes: { from: 5, insert: ' draft' } }),
+    );
+
+    dialogResult = 'Reload';
+    readTextFile.mockResolvedValueOnce('external');
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 8 });
+    await notifyFileChange('/tmp/draft.txt');
+
+    const currentBuffer =
+      buffers.peek().find(current => current.id === buffer.id) ?? null;
+
+    expect(currentBuffer?.state.peek().doc.toString()).toBe('external');
+    expect(currentBuffer).toMatchObject({
+      baseline: 'external',
+      isDirty: false,
+      mtime: 2,
+      size: 8,
+    });
+  });
+
+  test('accepts matching disk text without replacing editor state', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    const [buffer = null] = buffers.peek();
+
+    if (!buffer) {
+      throw new Error('Test buffer not found');
+    }
+    dispatchTransaction(
+      buffer.state
+        .peek()
+        .update({ changes: { from: 0, to: 5, insert: 'same' } }),
+    );
+    const localState = buffer.state.peek();
+
+    readTextFile.mockResolvedValueOnce('same');
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 4 });
+    await notifyFileChange('/tmp/draft.txt');
+
+    expect(buffer.state.peek()).toBe(localState);
+    expect(buffers.peek()[0]).toMatchObject({
+      baseline: 'same',
+      isDirty: false,
+      mtime: 2,
+      size: 4,
+    });
+    expect(messageDialog).not.toHaveBeenCalled();
+  });
+
+  test('stops watching a file when its tab closes', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    const watcher = fileWatchers.get('/tmp/draft.txt') ?? null;
+    const id = editor.activeTabId.peek();
+
+    await editor.closeTab(id);
+
+    expect(watcher?.unwatch).toHaveBeenCalledTimes(1);
+    expect(fileWatchers.has('/tmp/draft.txt')).toBe(false);
+  });
+});
+
 describe('useEditor.openTab', () => {
-  test('does not add another tab when the active tab is pristine blank', async () => {
+  test('does not add another tab when the active tab is an empty Untitled', async () => {
     createBuffers(false);
     const activeId = useEditor().activeTabId.peek();
 
@@ -319,6 +617,37 @@ describe('useEditor.openTab', () => {
     expect(putBufferRecord).not.toHaveBeenCalled();
   });
 
+  test('adds a tab when only a background tab is an empty Untitled', async () => {
+    const activeBuffer = createBuffers(false);
+
+    activateBuffer(activeBuffer.id);
+    await useEditor().openTab();
+
+    const newBuffer = buffers.peek().at(-1);
+
+    expect(buffers.peek()).toHaveLength(3);
+    expect(useEditor().activeTabId.peek()).toBe(newBuffer?.id ?? null);
+    expect(newBuffer?.path).toBeNull();
+    expect(newBuffer?.state.peek().doc.length).toBe(0);
+  });
+
+  test('adds a tab when the active Untitled contains whitespace', async () => {
+    createBuffers(false);
+    const activeBuffer = buffers.peek().at(-1);
+
+    if (!activeBuffer) {
+      throw new Error('Expected an active buffer');
+    }
+    activeBuffer.state.value = createState(' ');
+
+    await useEditor().openTab();
+
+    expect(buffers.peek()).toHaveLength(3);
+    expect(useEditor().activeTabId.peek()).toBe(
+      buffers.peek().at(-1)?.id ?? null,
+    );
+  });
+
   test('switches to a file that is already open', async () => {
     const target = createBuffers(false);
 
@@ -326,7 +655,13 @@ describe('useEditor.openTab', () => {
 
     expect(buffers.peek()).toHaveLength(2);
     expect(useEditor().activeTabId.peek()).toBe(target.id);
-    expect(putSessionRecord).toHaveBeenLastCalledWith(target.id, 'current');
+    expect(putSessionRecord).toHaveBeenLastCalledWith(
+      {
+        activeTabId: target.id,
+        orderedTabIds: buffers.peek().map(buffer => buffer.id),
+      },
+      'current',
+    );
     expect(readTextFile).not.toHaveBeenCalled();
     expect(statFile).not.toHaveBeenCalled();
   });
@@ -344,7 +679,7 @@ describe('useEditor.openTab', () => {
 
     expect(buffers.peek()).toHaveLength(2);
     expect(openedBuffer?.path).toBe('/tmp/opened.txt');
-    expect(openedBuffer?.state.doc.toString()).toBe('opened');
+    expect(openedBuffer?.state.peek().doc.toString()).toBe('opened');
     expect(readTextFile).toHaveBeenCalledTimes(1);
     expect(statFile).toHaveBeenCalledTimes(1);
   });
@@ -352,7 +687,7 @@ describe('useEditor.openTab', () => {
   test('does not reuse another blank tab selected while a file loads', async () => {
     createBuffers(false);
     const originalBlankId = useEditor().activeTabId.peek();
-    const anotherBlank = createBuffer('', 2);
+    const anotherBlank = createBuffer('');
     let resolveRead: (data: string) => void = () => undefined;
 
     readTextFile.mockImplementationOnce(
@@ -395,6 +730,16 @@ describe('useEditor.openTab', () => {
 });
 
 describe('useEditor.saveFile', () => {
+  test('starts watching after saving an untitled buffer', async () => {
+    savePath = '/tmp/saved.txt';
+    const target = createBuffers(true, null);
+
+    expect(await useEditor().saveFile(target.id)).toBe(true);
+    expect(watchFile).toHaveBeenCalledWith(savePath, expect.any(Function), {
+      delayMs: 300,
+    });
+  });
+
   test('keeps the buffer dirty when saving fails', async () => {
     savePath = '/tmp/failed.txt';
     const target = createBuffers(true, null);
@@ -415,15 +760,65 @@ describe('useEditor.saveFile', () => {
   });
 });
 
+describe('useEditor.moveTab', () => {
+  test('moves tabs in both directions and persists their order', async () => {
+    const firstBuffer = createBuffer('first');
+    const secondBuffer = createBuffer('second');
+    const thirdBuffer = createBuffer('third');
+    const editor = useEditor();
+
+    addBuffer(firstBuffer);
+    addBuffer(secondBuffer);
+    addBuffer(thirdBuffer);
+    activateBuffer(secondBuffer.id);
+
+    await editor.moveTab(thirdBuffer.id, firstBuffer.id, 'before');
+    expect(buffers.peek().map(buffer => buffer.id)).toEqual([
+      thirdBuffer.id,
+      firstBuffer.id,
+      secondBuffer.id,
+    ]);
+
+    await editor.moveTab(thirdBuffer.id, secondBuffer.id, 'after');
+    const orderedTabIds = buffers.peek().map(buffer => buffer.id);
+
+    expect(orderedTabIds).toEqual([
+      firstBuffer.id,
+      secondBuffer.id,
+      thirdBuffer.id,
+    ]);
+    expect(editor.activeTabId.peek()).toBe(secondBuffer.id);
+    expect(putSessionRecord).toHaveBeenLastCalledWith(
+      {
+        activeTabId: secondBuffer.id,
+        orderedTabIds,
+      },
+      'current',
+    );
+  });
+});
+
 describe('useEditor.closeTab', () => {
   test('closes a clean tab without prompting', async () => {
     const target = createBuffers(false);
+    const activeTabId = useEditor().activeTabId.peek();
+
+    if (!activeTabId) {
+      throw new Error('Expected an active tab');
+    }
 
     await useEditor().closeTab(target.id);
 
     expect(messageDialog).not.toHaveBeenCalled();
     expect(deleteBufferRecord).toHaveBeenCalledWith(target.id);
     expect(hasBuffer(target.id)).toBe(false);
+    expect(putSessionRecord).toHaveBeenLastCalledWith(
+      {
+        activeTabId,
+        orderedTabIds: [activeTabId],
+      },
+      'current',
+    );
   });
 
   test('keeps a dirty tab when closing is cancelled', async () => {
@@ -498,9 +893,9 @@ describe('useEditor.closeTab', () => {
   });
 
   test('activates the right neighbor after closing the active tab', async () => {
-    const firstBuffer = createBuffer('first', 0);
-    const secondBuffer = createBuffer('second', 1);
-    const thirdBuffer = createBuffer('third', 2);
+    const firstBuffer = createBuffer('first');
+    const secondBuffer = createBuffer('second');
+    const thirdBuffer = createBuffer('third');
 
     addBuffer(firstBuffer);
     addBuffer(secondBuffer);
@@ -513,9 +908,9 @@ describe('useEditor.closeTab', () => {
   });
 
   test('activates the left neighbor after closing the last tab', async () => {
-    const firstBuffer = createBuffer('first', 0);
-    const secondBuffer = createBuffer('second', 1);
-    const thirdBuffer = createBuffer('third', 2);
+    const firstBuffer = createBuffer('first');
+    const secondBuffer = createBuffer('second');
+    const thirdBuffer = createBuffer('third');
 
     addBuffer(firstBuffer);
     addBuffer(secondBuffer);
@@ -541,7 +936,7 @@ describe('useEditor.closeWindow', () => {
     expect(closedIds.every(id => !hasBuffer(id))).toBe(true);
     expect(buffers.peek()).toHaveLength(1);
     expect(blankBuffer?.path).toBeNull();
-    expect(blankBuffer?.state.doc.length).toBe(0);
+    expect(blankBuffer?.state.peek().doc.length).toBe(0);
     expect(hasBuffer(target.id)).toBe(false);
     expect(hideWindow).toHaveBeenCalledTimes(1);
   });
@@ -560,9 +955,10 @@ describe('useEditor.closeWindow', () => {
     dialogResult = 'Discard All';
     const firstBuffer = createBuffers(true);
     const secondBuffer = {
-      ...createBuffer('second draft', 2),
+      ...createBuffer('second draft'),
       path: '/tmp/second.txt',
       baseline: 'second saved',
+      baselineDoc: lineEndings.parse('second saved').doc,
       isDirty: true,
     };
 
@@ -579,9 +975,10 @@ describe('useEditor.closeWindow', () => {
   test('does not remove tabs when reviewing changes is cancelled', async () => {
     const firstBuffer = createBuffers(true);
     const secondBuffer = {
-      ...createBuffer('second draft', 2),
+      ...createBuffer('second draft'),
       path: '/tmp/second.txt',
       baseline: 'second saved',
+      baselineDoc: lineEndings.parse('second saved').doc,
       isDirty: true,
     };
 

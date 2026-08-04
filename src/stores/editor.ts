@@ -1,5 +1,10 @@
-import { type EditorState } from '@codemirror/state';
-import { type ReadonlySignal, computed, signal } from '@preact/signals';
+import { type EditorState, type Text } from '@codemirror/state';
+import {
+  type ReadonlySignal,
+  type Signal,
+  computed,
+  signal,
+} from '@preact/signals';
 
 import { getFilename } from '@/utils/format';
 
@@ -10,17 +15,17 @@ export interface Buffer {
   /** 关联的文件路径，未命名 buffer 为 null。 */
   path: string | null;
   /** 该 buffer 的 CodeMirror 状态。 */
-  state: EditorState;
-  /** 用于判断 dirty 的磁盘文本基线。 */
+  state: Signal<EditorState>;
+  /** 用于核对原始换行的磁盘文本基线。 */
   baseline: string;
+  /** 用于快速判断 dirty 的 CodeMirror 文档基线。 */
+  baselineDoc: Text;
   /** 当前文本是否与 baseline 不同，只在运行时保留。 */
   isDirty: boolean;
   /** 上次读取磁盘时的修改时间，用于恢复时检查外部修改。 */
   mtime: number | null;
   /** 上次读取磁盘时的字节数，与 mtime 一起检查外部修改。 */
   size: number | null;
-  /** 创建时间，用于恢复 tab 顺序。 */
-  createdAt: number;
 }
 
 /** 标签栏使用的 buffer 摘要。 */
@@ -77,6 +82,28 @@ export function updateBuffer(id: string, changes: Partial<Buffer>) {
  */
 export function removeBuffer(id: string) {
   buffers.value = buffers.value.filter(buffer => buffer.id !== id);
+}
+
+/**
+ * 移动指定 buffer。
+ *
+ * @param id - buffer ID
+ * @param toIndex - 移动后的索引
+ * @returns 位置发生变化时为 true
+ */
+export function moveBuffer(id: string, toIndex: number) {
+  const nextBuffers = [...buffers.peek()];
+  const fromIndex = nextBuffers.findIndex(buffer => buffer.id === id);
+
+  if (fromIndex < 0) {
+    throw new Error(`Buffer ${id} not found`);
+  }
+  if (fromIndex === toIndex) {
+    return false;
+  }
+  nextBuffers.splice(toIndex, 0, ...nextBuffers.splice(fromIndex, 1));
+  buffers.value = nextBuffers;
+  return true;
 }
 
 /**

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { EditorState } from '@codemirror/state';
+import { signal } from '@preact/signals';
 
 import {
   type Buffer,
@@ -19,15 +20,17 @@ beforeEach(() => {
 
 // 创建最小可用的测试 buffer。
 function createBuffer(id: string, isDirty: boolean): Buffer {
+  const state = EditorState.create();
+
   return {
     id,
     path: null,
-    state: EditorState.create(),
+    state: signal(state),
     baseline: '',
+    baselineDoc: state.doc,
     isDirty,
     mtime: null,
     size: null,
-    createdAt: 0,
   };
 }
 

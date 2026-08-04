@@ -7,17 +7,13 @@
     "moduleDetection": "force",
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
-    "allowJs": true,
     "types": ["bun"],
 
     // Bundler mode
     "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "outDir": "dist",
     "paths": {
-      "~/*": ["./*"],
       "@/*": ["./src/*"]
     },
 
@@ -26,12 +22,7 @@
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
-    "noImplicitOverride": true,
-
-    // Some stricter flags (disabled by default)
-    "noUnusedLocals": false,
-    "noUnusedParameters": false,
-    "noPropertyAccessFromIndexSignature": false
+    "noImplicitOverride": true
   },
   "include": ["*.config.ts", "src", "tests"]
 }

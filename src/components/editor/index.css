@@ -12,6 +12,7 @@
     border-bottom: 1px solid #e0e0e2;
 
     .tab-bar__item {
+      position: relative;
       display: flex;
       align-items: center;
       max-width: 220px;
@@ -28,6 +29,25 @@
 
       &.tab-bar__item--active {
         box-shadow: inset 0 2px 0 #3b82f6;
+      }
+
+      &.tab-bar__item--drop-before::before,
+      &.tab-bar__item--drop-after::after {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: #3b82f6;
+        content: '';
+        z-index: 1;
+      }
+
+      &.tab-bar__item--drop-before::before {
+        left: -2px;
+      }
+
+      &.tab-bar__item--drop-after::after {
+        right: -2px;
       }
 
       .tab-bar__select {

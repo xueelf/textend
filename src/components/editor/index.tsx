@@ -4,13 +4,9 @@ import { Pane } from './pane';
 import { StatusBar } from './status-bar';
 import { TabBar } from './tab-bar';
 
-function handleMouseDown(event: MouseEvent) {
-  event.preventDefault();
-}
-
 export function Editor() {
   return (
-    <div class="editor" onMouseDown={handleMouseDown}>
+    <div class="editor">
       <TabBar />
       <Pane />
       <StatusBar />

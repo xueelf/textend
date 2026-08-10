@@ -16,7 +16,14 @@ export function TabBar() {
   const dropTarget = useSignal<DropTarget | null>(null);
 
   return (
-    <div class="tab-bar">
+    <div
+      class="tab-bar"
+      onDragLeave={event => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          dropTarget.value = null;
+        }
+      }}
+    >
       {tabs.value.map(tab => {
         const dropPosition =
           dropTarget.value?.id === tab.id ? dropTarget.value.position : null;

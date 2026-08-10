@@ -325,9 +325,16 @@ function unwatchBuffer(id: string) {
 
 // 激活 buffer 并保存会话入口。
 async function activateEditorBuffer(buffer: Buffer) {
+  const state = buffer.state.peek();
+  const view = useEditor.view;
+
+  if (buffer.id === activeTabId.peek() && view?.state === state) {
+    view.focus();
+    return;
+  }
   activateBuffer(buffer.id);
-  useEditor.view?.setState(buffer.state.peek());
-  useEditor.view?.focus();
+  view?.setState(state);
+  view?.focus();
   await persistSession();
 }
 

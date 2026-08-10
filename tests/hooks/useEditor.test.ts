@@ -669,19 +669,36 @@ describe('useEditor.openTab', () => {
   test('reuses the active pristine blank tab', async () => {
     createBuffers(false);
     const blankId = useEditor().activeTabId.peek();
+    const blankBuffer =
+      buffers.peek().find(buffer => buffer.id === blankId) ?? null;
+    const setState = mock(() => undefined);
+
+    if (!blankBuffer) {
+      throw new Error('Expected an active blank buffer');
+    }
+    useEditor.view = <EditorView>(<unknown>{
+      state: blankBuffer.state.peek(),
+      setState,
+      focus: mock(() => undefined),
+    });
 
     readTextFile.mockResolvedValueOnce('opened');
     statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 6 });
 
-    await useEditor().openTab('/tmp/opened.txt');
+    try {
+      await useEditor().openTab('/tmp/opened.txt');
 
-    const openedBuffer = buffers.peek().find(buffer => buffer.id === blankId);
+      const openedBuffer = buffers.peek().find(buffer => buffer.id === blankId);
 
-    expect(buffers.peek()).toHaveLength(2);
-    expect(openedBuffer?.path).toBe('/tmp/opened.txt');
-    expect(openedBuffer?.state.peek().doc.toString()).toBe('opened');
-    expect(readTextFile).toHaveBeenCalledTimes(1);
-    expect(statFile).toHaveBeenCalledTimes(1);
+      expect(buffers.peek()).toHaveLength(2);
+      expect(openedBuffer?.path).toBe('/tmp/opened.txt');
+      expect(openedBuffer?.state.peek().doc.toString()).toBe('opened');
+      expect(setState).toHaveBeenCalledWith(openedBuffer?.state.peek());
+      expect(readTextFile).toHaveBeenCalledTimes(1);
+      expect(statFile).toHaveBeenCalledTimes(1);
+    } finally {
+      useEditor.view = null;
+    }
   });
 
   test('does not reuse another blank tab selected while a file loads', async () => {
@@ -783,6 +800,32 @@ describe('useEditor.saveFile', () => {
       'Could not save "failed.txt".\n\ndisk full',
       { title: 'Failed to Save', kind: 'error' },
     );
+  });
+});
+
+describe('useEditor.switchTab', () => {
+  test('only focuses when the active state is already mounted', async () => {
+    const target = createBuffer('draft');
+    const setState = mock(() => undefined);
+    const focus = mock(() => undefined);
+
+    addBuffer(target);
+    activateBuffer(target.id);
+    useEditor.view = <EditorView>(<unknown>{
+      state: target.state.peek(),
+      setState,
+      focus,
+    });
+
+    try {
+      await useEditor().switchTab(target.id);
+
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(setState).not.toHaveBeenCalled();
+      expect(putSessionRecord).not.toHaveBeenCalled();
+    } finally {
+      useEditor.view = null;
+    }
   });
 });
 

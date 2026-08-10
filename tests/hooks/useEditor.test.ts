@@ -730,6 +730,32 @@ describe('useEditor.openTab', () => {
 });
 
 describe('useEditor.saveFile', () => {
+  test('focuses an open save target without writing or closing tabs', async () => {
+    savePath = '/tmp/draft.txt';
+    const target = createBuffers(true);
+    const openBuffers = buffers.peek();
+    const sourceId = useEditor().activeTabId.peek();
+
+    expect(await useEditor().saveFile(sourceId)).toBe(false);
+    expect(buffers.peek()).toBe(openBuffers);
+    expect(useEditor().activeTabId.peek()).toBe(target.id);
+    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(statFile).not.toHaveBeenCalled();
+    expect(watchFile).not.toHaveBeenCalled();
+    expect(putBufferRecord).not.toHaveBeenCalled();
+    expect(messageDialog).toHaveBeenCalledWith('"draft.txt" is already open.', {
+      title: 'File Already Open',
+      kind: 'warning',
+    });
+    expect(putSessionRecord).toHaveBeenLastCalledWith(
+      {
+        activeTabId: target.id,
+        orderedTabIds: openBuffers.map(buffer => buffer.id),
+      },
+      'current',
+    );
+  });
+
   test('starts watching after saving an untitled buffer', async () => {
     savePath = '/tmp/saved.txt';
     const target = createBuffers(true, null);

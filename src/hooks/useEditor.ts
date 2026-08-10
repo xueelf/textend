@@ -781,6 +781,19 @@ async function saveFile(id: string | null = activeTabId.value) {
     if (!filePath) {
       return false;
     }
+    const existingBuffer =
+      buffers
+        .peek()
+        .find(buffer => buffer.id !== id && buffer.path === filePath) ?? null;
+
+    if (existingBuffer) {
+      await message(`"${getFilename(filePath)}" is already open.`, {
+        title: 'File Already Open',
+        kind: 'warning',
+      });
+      await activateEditorBuffer(existingBuffer);
+      return false;
+    }
   }
   let fileStat: Awaited<ReturnType<typeof stat>>;
 

@@ -11,6 +11,7 @@ import {
   addBuffer,
   buffers,
   removeBuffer,
+  updateBuffer,
 } from '@/stores/editor';
 
 interface StoredSelectionRange {
@@ -53,6 +54,7 @@ const fileWatchers = new Map<string, FileWatcher>();
 const messageDialog = mock(async () => dialogResult);
 const openDialog = mock(async () => null);
 const saveDialog = mock(async () => savePath);
+const pathExists = mock(async () => true);
 const readTextFile = mock(async () => '');
 const statFile = mock(async () => ({ mtime: new Date(0), size: 5 }));
 const watchFile = mock(async (path: string, callback: () => Promise<void>) => {
@@ -92,6 +94,7 @@ mock.module('@tauri-apps/plugin-dialog', () => ({
 }));
 
 mock.module('@tauri-apps/plugin-fs', () => ({
+  exists: pathExists,
   readTextFile,
   stat: statFile,
   watch: watchFile,
@@ -164,6 +167,7 @@ function createBuffers(
     baselineDoc:
       baseline === data ? targetState.doc : lineEndings.parse(baseline).doc,
     isDirty,
+    isMissing: false,
     mtime: 0,
     size: 5,
   };
@@ -174,6 +178,7 @@ function createBuffers(
     baseline: '',
     baselineDoc: activeState.doc,
     isDirty: false,
+    isMissing: false,
     mtime: null,
     size: null,
   };
@@ -195,9 +200,22 @@ function createBuffer(data: string): Buffer {
     baseline: data,
     baselineDoc: state.doc,
     isDirty: false,
+    isMissing: false,
     mtime: null,
     size: null,
   };
+}
+
+// 创建可手动结束的测试 Promise。
+function createDeferred<Value>() {
+  let resolve: (value: Value) => void = () => {
+    throw new Error('Deferred Promise is not initialized');
+  };
+  const promise = new Promise<Value>(finish => {
+    resolve = finish;
+  });
+
+  return { promise, resolve };
 }
 
 // 检查目标 buffer 是否仍然存在。
@@ -267,7 +285,7 @@ describe('restoreBuffers', () => {
     expect(buffers.peek()[0]?.isDirty).toBe(false);
   });
 
-  test('does not read a changed file over a dirty session', async () => {
+  test('keeps a dirty session and accepts the changed disk baseline', async () => {
     const storedBuffer = createStoredBuffer('draft', 'saved');
 
     storedBuffers = [storedBuffer];
@@ -276,18 +294,79 @@ describe('restoreBuffers', () => {
       orderedTabIds: [storedBuffer.id],
     };
     statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 7 });
+    readTextFile.mockResolvedValueOnce('external');
+    dialogResult = 'Keep Changes';
 
     await restoreBuffers();
 
     expect(statFile).toHaveBeenCalledTimes(1);
-    expect(readTextFile).not.toHaveBeenCalled();
+    expect(readTextFile).toHaveBeenCalledTimes(1);
     expect(watchFile).toHaveBeenCalledWith(
       storedBuffer.path,
       expect.any(Function),
       { delayMs: 300 },
     );
     expect(buffers.peek()[0]?.state.peek().doc.toString()).toBe('draft');
-    expect(buffers.peek()[0]?.isDirty).toBe(true);
+    expect(buffers.peek()[0]).toMatchObject({
+      baseline: 'external',
+      isDirty: true,
+      mtime: 1,
+      size: 7,
+    });
+    expect(messageDialog).toHaveBeenCalledWith(
+      '"draft.txt" has changed on disk. Reload it and discard your unsaved changes?',
+      {
+        title: 'File Changed',
+        kind: 'warning',
+        buttons: { ok: 'Reload', cancel: 'Keep Changes' },
+      },
+    );
+  });
+
+  test('reloads changed disk text over a dirty session after confirmation', async () => {
+    const storedBuffer = createStoredBuffer('draft', 'saved');
+
+    storedBuffers = [storedBuffer];
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
+    statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 8 });
+    readTextFile.mockResolvedValueOnce('external');
+    dialogResult = 'Reload';
+
+    await restoreBuffers();
+
+    expect(buffers.peek()[0]?.state.peek().doc.toString()).toBe('external');
+    expect(buffers.peek()[0]).toMatchObject({
+      baseline: 'external',
+      isDirty: false,
+      mtime: 1,
+      size: 8,
+    });
+  });
+
+  test('marks a dirty session clean when disk text already matches', async () => {
+    const storedBuffer = createStoredBuffer('draft', 'saved');
+
+    storedBuffers = [storedBuffer];
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
+    statFile.mockResolvedValueOnce({ mtime: new Date(1), size: 5 });
+    readTextFile.mockResolvedValueOnce('draft');
+
+    await restoreBuffers();
+
+    expect(buffers.peek()[0]?.state.peek().doc.toString()).toBe('draft');
+    expect(buffers.peek()[0]).toMatchObject({
+      baseline: 'draft',
+      isDirty: false,
+      mtime: 1,
+      size: 5,
+    });
+    expect(messageDialog).not.toHaveBeenCalled();
   });
 
   test('restores tab order, active tab, and selection', async () => {
@@ -340,6 +419,42 @@ describe('restoreBuffers', () => {
     await restoreBuffers();
 
     expect(buffers.peek()[0]?.state.peek().selection.main.head).toBe(1);
+  });
+
+  test('marks a restored file missing when its path no longer exists', async () => {
+    const storedBuffer = createStoredBuffer('saved', 'saved');
+
+    storedBuffers = [storedBuffer];
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
+    statFile.mockRejectedValueOnce('not found');
+    pathExists.mockResolvedValueOnce(false);
+
+    await restoreBuffers();
+
+    expect(buffers.peek()[0]).toMatchObject({
+      path: storedBuffer.path,
+      isMissing: true,
+    });
+    expect(useEditor().tabs.value[0]?.isMissing).toBe(true);
+    expect(watchFile).not.toHaveBeenCalled();
+  });
+
+  test('does not mark a restored file missing after another access error', async () => {
+    const storedBuffer = createStoredBuffer('saved', 'saved');
+
+    storedBuffers = [storedBuffer];
+    storedSession = {
+      activeTabId: storedBuffer.id,
+      orderedTabIds: [storedBuffer.id],
+    };
+    statFile.mockRejectedValueOnce('permission denied');
+
+    await restoreBuffers();
+
+    expect(buffers.peek()[0]?.isMissing).toBe(false);
   });
 });
 
@@ -432,6 +547,118 @@ describe('editor updates', () => {
 });
 
 describe('external file changes', () => {
+  test('marks a buffer missing when its watched path no longer exists', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    readTextFile.mockRejectedValueOnce('not found');
+    pathExists.mockResolvedValueOnce(false);
+    await notifyFileChange('/tmp/draft.txt');
+
+    expect(buffers.peek()[0]?.isMissing).toBe(true);
+    expect(editor.tabs.value[0]?.isMissing).toBe(true);
+  });
+
+  test('does not mark a buffer missing after another read error', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+
+    readTextFile.mockRejectedValueOnce('permission denied');
+    await notifyFileChange('/tmp/draft.txt');
+
+    expect(buffers.peek()[0]?.isMissing).toBe(false);
+  });
+
+  test('clears the missing state when the watched file returns', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+    const id = editor.activeTabId.peek();
+
+    if (!id) {
+      throw new Error('Expected an active buffer');
+    }
+    updateBuffer(id, { isMissing: true });
+    readTextFile.mockResolvedValueOnce('saved');
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 5 });
+    await notifyFileChange('/tmp/draft.txt');
+
+    expect(buffers.peek()[0]).toMatchObject({
+      isMissing: false,
+      mtime: 2,
+      size: 5,
+    });
+  });
+
+  test('preserves edits made while the watched file is being read', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+    const [buffer = null] = buffers.peek();
+    const diskRead = createDeferred<string>();
+
+    if (!buffer) {
+      throw new Error('Test buffer not found');
+    }
+    dialogResult = 'Keep Changes';
+    readTextFile.mockImplementationOnce(async () => {
+      return await diskRead.promise;
+    });
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 8 });
+    const diskChange = notifyFileChange('/tmp/draft.txt');
+
+    dispatchTransaction(
+      buffer.state.peek().update({ changes: { from: 5, insert: ' draft' } }),
+    );
+    diskRead.resolve('external');
+    await diskChange;
+
+    const currentBuffer =
+      buffers.peek().find(current => current.id === buffer.id) ?? null;
+
+    expect(currentBuffer?.state.peek().doc.toString()).toBe('saved draft');
+    expect(currentBuffer).toMatchObject({
+      baseline: 'external',
+      isDirty: true,
+      mtime: 2,
+      size: 8,
+    });
+    expect(messageDialog).toHaveBeenCalledTimes(1);
+  });
+
+  test('stops a pending disk update after the tab closes', async () => {
+    const editor = useEditor();
+
+    readTextFile.mockResolvedValueOnce('saved');
+    await editor.openTab('/tmp/draft.txt');
+    const id = editor.activeTabId.peek();
+    const diskRead = createDeferred<string>();
+
+    if (!id) {
+      throw new Error('Expected an active buffer');
+    }
+    readTextFile.mockImplementationOnce(async () => {
+      return await diskRead.promise;
+    });
+    statFile.mockResolvedValueOnce({ mtime: new Date(2), size: 8 });
+    const diskChange = notifyFileChange('/tmp/draft.txt');
+
+    mock.clearAllMocks();
+    await editor.closeTab(id);
+    diskRead.resolve('external');
+    await diskChange;
+
+    expect(
+      putBufferRecord.mock.calls.some(([record]) => record.id === id),
+    ).toBe(false);
+  });
+
   test('reloads a clean background buffer without switching tabs', async () => {
     const editor = useEditor();
 
@@ -781,6 +1008,17 @@ describe('useEditor.saveFile', () => {
     expect(watchFile).toHaveBeenCalledWith(savePath, expect.any(Function), {
       delayMs: 300,
     });
+  });
+
+  test('clears the missing state after recreating the file', async () => {
+    const target = createBuffers(true);
+
+    updateBuffer(target.id, { isMissing: true });
+
+    expect(await useEditor().saveFile(target.id)).toBe(true);
+    expect(
+      buffers.peek().find(buffer => buffer.id === target.id)?.isMissing,
+    ).toBe(false);
   });
 
   test('keeps the buffer dirty when saving fails', async () => {

@@ -8,6 +8,14 @@
     "core:window:allow-hide",
     "dialog:default",
     {
+      "identifier": "fs:allow-exists",
+      "allow": [
+        {
+          "path": "$HOME/**"
+        }
+      ]
+    },
+    {
       "identifier": "fs:allow-read-text-file",
       "allow": [
         {

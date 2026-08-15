@@ -68,6 +68,10 @@
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
+
+        &.tab-bar__title--missing {
+          text-decoration: line-through;
+        }
       }
 
       .tab-bar__modified {

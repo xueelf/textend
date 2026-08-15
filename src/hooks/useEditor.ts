@@ -9,6 +9,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { message } from '@tauri-apps/plugin-dialog';
 import {
   type UnwatchFn,
+  exists,
   readTextFile,
   stat,
   watch,
@@ -185,6 +186,15 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+// 只在确认路径不存在时返回 true，检查失败不误报为 missing。
+async function isPathMissing(path: string) {
+  try {
+    return !(await exists(path));
+  } catch {
+    return false;
+  }
+}
+
 // 恢复完整选区，文件缩短时把位置收回文档末尾。
 function restoreSelection(record: SelectionRecord, docLength: number) {
   return EditorSelection.create(
@@ -237,6 +247,7 @@ async function acceptDiskChange(
     baseline: data,
     baselineDoc,
     isDirty: isReload ? false : hasUnsavedChanges(state, baselineDoc, data),
+    isMissing: false,
     mtime: fileStat.mtime?.getTime() ?? null,
     size: fileStat.size ?? null,
   };
@@ -255,6 +266,20 @@ async function acceptDiskChange(
   await persistBuffer({ ...buffer, ...changes });
 }
 
+// 询问如何处理 dirty buffer 对应的磁盘变化。
+async function promptDiskChange(path: string) {
+  const action = await message(
+    `"${getFilename(path)}" has changed on disk. Reload it and discard your unsaved changes?`,
+    {
+      title: 'File Changed',
+      kind: 'warning',
+      buttons: { ok: 'Reload', cancel: 'Keep Changes' },
+    },
+  );
+
+  return action === 'Reload' ? 'Reload' : 'Keep Changes';
+}
+
 // 处理 watcher 发来的磁盘文本变化。
 async function handleDiskChange(id: string, path: string) {
   let data: string;
@@ -264,7 +289,14 @@ async function handleDiskChange(id: string, path: string) {
     data = await readTextFile(path);
     fileStat = await stat(path);
   } catch {
-    // 文件缺失状态留给后续功能统一处理。
+    if (
+      buffers
+        .peek()
+        .some(current => current.id === id && current.path === path) &&
+      (await isPathMissing(path))
+    ) {
+      updateBuffer(id, { isMissing: true });
+    }
     return;
   }
   const buffer =
@@ -272,7 +304,18 @@ async function handleDiskChange(id: string, path: string) {
       .peek()
       .find(current => current.id === id && current.path === path) ?? null;
 
-  if (!buffer || data === buffer.baseline) {
+  if (!buffer) {
+    return;
+  }
+
+  if (data === buffer.baseline) {
+    if (buffer.isMissing) {
+      updateBuffer(id, {
+        isMissing: false,
+        mtime: fileStat.mtime?.getTime() ?? null,
+        size: fileStat.size ?? null,
+      });
+    }
     return;
   }
   if (!buffer.isDirty) {
@@ -283,21 +326,9 @@ async function handleDiskChange(id: string, path: string) {
     await acceptDiskChange(buffer, data, fileStat, 'Keep Changes');
     return;
   }
-  const action = await message(
-    `"${getFilename(path)}" has changed on disk. Reload it and discard your unsaved changes?`,
-    {
-      title: 'File Changed',
-      kind: 'warning',
-      buttons: { ok: 'Reload', cancel: 'Keep Changes' },
-    },
-  );
+  const action = await promptDiskChange(path);
 
-  await acceptDiskChange(
-    buffer,
-    data,
-    fileStat,
-    action === 'Reload' ? 'Reload' : 'Keep Changes',
-  );
+  await acceptDiskChange(buffer, data, fileStat, action);
 }
 
 // 监听关联文件，buffer 关闭前保持 watcher 有效。
@@ -398,6 +429,7 @@ async function openTab(path: string | null = null) {
     baseline: data,
     baselineDoc: state.doc,
     isDirty: false,
+    isMissing: false,
     mtime: fileStat?.mtime?.getTime() ?? null,
     size: fileStat?.size ?? null,
   };
@@ -520,6 +552,7 @@ export async function restoreBuffers() {
     let mtime = record.mtime;
     let size = record.size;
     let isFileAvailable = record.path !== null;
+    let isMissing = false;
 
     if (record.path) {
       try {
@@ -527,21 +560,32 @@ export async function restoreBuffers() {
         const currentMtime = fileStat.mtime?.getTime() ?? null;
         const currentSize = fileStat.size ?? null;
 
-        if (
-          data === baseline &&
-          (currentMtime !== mtime || currentSize !== size)
-        ) {
-          data = await readTextFile(record.path);
-          baseline = data;
-          fallbackLineEnding = null;
+        if (currentMtime !== mtime || currentSize !== size) {
+          const diskData = await readTextFile(record.path);
+
+          if (diskData !== baseline) {
+            if (data === baseline) {
+              data = diskData;
+              fallbackLineEnding = null;
+            } else if (data !== diskData) {
+              const action = await promptDiskChange(record.path);
+
+              if (action === 'Reload') {
+                data = diskData;
+                fallbackLineEnding = null;
+              }
+            }
+            baseline = diskData;
+          }
         }
         mtime = currentMtime;
         size = currentSize;
       } catch {
-        // 磁盘文件暂时不可用时保留会话内容，避免恢复过程丢稿。
+        // 文件不可用时保留会话内容，只有路径不存在才标记 missing。
         mtime = null;
         size = null;
         isFileAvailable = false;
+        isMissing = await isPathMissing(record.path);
       }
     }
     const state = createEditorState(data, fallbackLineEnding, record.selection);
@@ -555,6 +599,7 @@ export async function restoreBuffers() {
       baseline,
       baselineDoc,
       isDirty: data !== baseline,
+      isMissing,
       mtime,
       size,
     };
@@ -822,6 +867,7 @@ async function saveFile(id: string | null = activeTabId.value) {
     baseline: data,
     baselineDoc,
     isDirty: hasUnsavedChanges(currentState, baselineDoc, data),
+    isMissing: false,
     mtime: fileStat.mtime?.getTime() ?? null,
     size: fileStat.size ?? null,
   };

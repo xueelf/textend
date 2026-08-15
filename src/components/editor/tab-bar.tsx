@@ -82,7 +82,11 @@ export function TabBar() {
               onClick={() => switchTab(tab.id)}
             >
               {tab.isModified && <span class="tab-bar__modified" />}
-              <span class="tab-bar__title">{tab.name}</span>
+              <span
+                class={`tab-bar__title${tab.isMissing ? ' tab-bar__title--missing' : ''}`}
+              >
+                {tab.name}
+              </span>
             </button>
             <button
               aria-label={`Close ${tab.name}`}

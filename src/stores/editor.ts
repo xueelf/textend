@@ -22,6 +22,8 @@ export interface Buffer {
   baselineDoc: Text;
   /** 当前文本是否与 baseline 不同，只在运行时保留。 */
   isDirty: boolean;
+  /** 关联路径当前是否不存在，只在运行时保留。 */
+  isMissing: boolean;
   /** 上次读取磁盘时的修改时间，用于恢复时检查外部修改。 */
   mtime: number | null;
   /** 上次读取磁盘时的字节数，与 mtime 一起检查外部修改。 */
@@ -34,6 +36,8 @@ export interface Tab {
   name: string;
   /** 是否显示 buffer 的 dirty 标记。 */
   isModified: boolean;
+  /** 是否显示文件缺失状态。 */
+  isMissing: boolean;
 }
 
 /** 按 tab 顺序排列的运行时 buffer。 */
@@ -48,6 +52,7 @@ export const tabs: ReadonlySignal<Tab[]> = computed(() =>
     id: buffer.id,
     name: buffer.path ? getFilename(buffer.path) : 'Untitled',
     isModified: buffer.isDirty,
+    isMissing: buffer.isMissing,
   })),
 );
 

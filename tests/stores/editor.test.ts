@@ -29,13 +29,14 @@ function createBuffer(id: string, isDirty: boolean): Buffer {
     baseline: '',
     baselineDoc: state.doc,
     isDirty,
+    isMissing: false,
     mtime: null,
     size: null,
   };
 }
 
 describe('editor store', () => {
-  test('derives modified tabs from buffers', () => {
+  test('derives tab states from buffers', () => {
     const firstId = crypto.randomUUID();
     const secondId = crypto.randomUUID();
 
@@ -46,6 +47,9 @@ describe('editor store', () => {
 
     updateBuffer(firstId, { isDirty: true });
     expect(tabs.value.map(tab => tab.isModified)).toEqual([true, true]);
+
+    updateBuffer(secondId, { isMissing: true });
+    expect(tabs.value.map(tab => tab.isMissing)).toEqual([false, true]);
 
     removeBuffer(firstId);
     removeBuffer(secondId);

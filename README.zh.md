@@ -1,0 +1,91 @@
+# Textend
+
+Textend 是一款用 [Go](https://go.dev/) 编写、基于 [MyGo](https://github.com/egoist/mygo) 构建的轻量级文本编辑器。
+
+使用其他语言阅读：[English](./README.md) | 中文
+
+## 介绍
+
+Textend 专注于纯文本编辑，使用原生界面，不依赖 WebView，也不内置 JavaScript 运行时。
+
+扩展系统计划在后续版本推出。届时可通过扩展启用语法高亮、代码补全等功能。扩展所需的语言服务器和运行时需要单独安装。
+
+## 下载与安装
+
+在 [GitHub Releases][releases] 可以查看各版本的更新说明，并下载对应的安装包。下方按系统和处理器架构列出最新版的下载链接。
+
+### Windows
+
+- [x64 版][windows-amd64]
+- [ARM64 版][windows-arm64]
+
+### macOS
+
+- [Apple 芯片版][macos-arm64]
+- [Intel 芯片版][macos-amd64]
+
+macOS 版使用 ad hoc 签名，未经 Apple 公证。首次打开时若被系统拦截，前往「系统设置」→「隐私与安全性」，在「安全性」一栏点按「仍要打开」，再点按「打开」确认。[Apple 操作说明](https://support.apple.com/zh-cn/102445)
+
+Textend 位于 `/Applications` 时，也可在终端运行以下命令。
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Textend.app
+open /Applications/Textend.app
+```
+
+### Linux
+
+- [x64 版][linux-amd64]
+
+需要 GTK 4.14 或更高版本。解压 `.tar.gz` 后，在解压目录运行 `./textend`。
+
+## 开发与打包
+
+需要 Go 1.27.4 或更高版本。在仓库根目录运行以下命令启动开发版。
+
+```sh
+go tool mygo dev
+```
+
+## 待办
+
+- [ ] 标签栏
+  - [ ] 标签页右键菜单
+  - [ ] 标签页拖拽排序
+  - [ ] 文件状态标记
+- [ ] 编辑区
+  - [ ] 文件变更检测与重载
+  - [ ] 文件对比
+- [ ] 菜单栏
+  - [ ] 最近文件
+  - [ ] 更新检查
+- [ ] App
+  - [ ] 内置主题切换
+  - [ ] 自定义主题
+  - [ ] Hot Exit 会话恢复
+  - [ ] 配置文件
+  - [ ] 自定义快捷键
+  - [ ] 应用图标
+  - [ ] 多语言
+- [ ] 命令面板
+  - [ ] Tab 补全
+- [ ] 状态栏
+  - [ ] 光标行列显示
+  - [ ] 编码切换
+  - [ ] 换行符切换
+  - [ ] 混合换行符标识
+  - [ ] 缩进显示
+  - [ ] 文本类型显示
+- [ ] 扩展系统
+  - [ ] 语法高亮
+  - [ ] LSP
+  - [ ] Helix 和 Vim 编辑模式
+  - [ ] 小地图
+  - [ ] 文件树
+
+[releases]: https://github.com/xueelf/textend/releases
+[windows-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-windows-amd64.exe
+[windows-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-windows-arm64.exe
+[macos-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-arm64.dmg
+[macos-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-amd64.dmg
+[linux-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-linux-amd64.tar.gz

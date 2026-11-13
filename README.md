@@ -53,13 +53,13 @@ go tool mygo dev
   - [ ] Tab context menu
   - [ ] Tab drag-and-drop reordering
   - [ ] File status indicators
-- [ ] Editor
+- [x] Editor
   - [ ] External file change detection and reload
   - [ ] File comparison
 - [ ] Menu bar
   - [ ] Recent files
   - [ ] Update checks
-- [ ] App
+- [x] App
   - [ ] Built-in theme switching
   - [ ] Custom themes
   - [ ] Hot Exit session restore

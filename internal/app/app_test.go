@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/xueelf/textend/internal/document"
+	"github.com/xueelf/textend/internal/session"
 )
 
 type fakeDialogs struct {
@@ -117,6 +118,7 @@ func newTestApp(t *testing.T) (*App, *fakeDialogs) {
 	a.watchFile = newFakeWatcherHub().watch
 	t.Cleanup(a.unwatchAllDocuments)
 	a.settings.SetPath(filepath.Join(t.TempDir(), "settings.json"))
+	a.sessionStore = session.NewStore(filepath.Join(t.TempDir(), "session"))
 	a.prepareStartup()
 	return a, dialogs
 }

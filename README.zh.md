@@ -62,7 +62,7 @@ go tool mygo dev
 - [x] App
   - [ ] 内置主题切换
   - [ ] 自定义主题
-  - [ ] Hot Exit 会话恢复
+  - [x] Hot Exit 会话恢复
   - [x] 配置文件
   - [ ] 自定义快捷键
   - [ ] 应用图标

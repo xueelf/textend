@@ -2,13 +2,18 @@
 package app
 
 import (
+	"fmt"
+	"log"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/xueelf/textend/internal/document"
+	"github.com/xueelf/textend/internal/session"
 	"github.com/xueelf/textend/internal/settings"
 	"github.com/xueelf/textend/internal/theme"
 )
@@ -23,6 +28,10 @@ type App struct {
 	theme     theme.Variant
 	window    *mygo.Window
 	dialogs   dialogs
+
+	sessionStore     *session.Store
+	isSessionHandled bool
+	isQuitting       bool
 
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
@@ -64,12 +73,42 @@ func New() *App {
 
 // Run 创建窗口并运行应用。
 func (a *App) Run() error {
+	mygo.App.OnBeforeQuit(a.onBeforeQuit)
+	mygo.App.OnQuitCanceled(func() {
+		a.isSessionHandled = false
+		a.isQuitting = false
+	})
+	if runtime.GOOS == "darwin" {
+		// 注册监听后，关闭最后一个窗口仍保留应用进程，便于从 Dock 重新打开。
+		mygo.App.OnWindowAllClosed(func() {})
+	}
 	mygo.App.WhenReady(func() {
-		if dataDir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+		var restoreErr error
+		dataDir, err := mygo.App.Path(mygo.PathUserData)
+		if err != nil {
+			log.Printf("textend: user data: %v", err)
+			a.prepareStartup()
+		} else {
 			a.loadSettings(dataDir)
+			a.sessionStore = session.NewStore(filepath.Join(dataDir, "session"))
+			var restored bool
+			restored, restoreErr = a.restoreSession()
+			if restoreErr != nil {
+				log.Printf("textend: %v", restoreErr)
+				a.resetDocuments()
+			}
+			if !restored {
+				a.prepareStartup()
+			}
 		}
-		a.prepareStartup()
 		a.createWindow()
+		if runtime.GOOS == "darwin" {
+			mygo.App.OnActivate(a.onActivate)
+		}
+		if restoreErr != nil {
+			_ = a.showError(a.window, "Could not Restore Session",
+				fmt.Errorf("%w\n\nThe previous session was kept. Save any new changes before quitting.", restoreErr))
+		}
 	})
 	return mygo.App.Run()
 }
@@ -86,6 +125,12 @@ func (a *App) newEditor() *editor.State {
 	}
 	a.configureEditor(state, a.settings.Current().Editor)
 	return state
+}
+
+// resetDocuments 结束现有文件监听，再清空标签。
+func (a *App) resetDocuments() {
+	a.unwatchAllDocuments()
+	a.documents.Reset()
 }
 
 // prepareStartup 在没有标签时打开一个空白文档。

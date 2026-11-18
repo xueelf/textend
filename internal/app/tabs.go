@@ -109,28 +109,3 @@ func (a *App) afterTabsClosed() error {
 func (a *App) canCloseTab(doc *document.Document) bool {
 	return doc != nil && (a.documents.Count() != 1 || !doc.IsBlankUntitled())
 }
-
-// confirmDirtyTab 确认是否保存标签中的修改。用户取消或保存失败时中止关闭或退出。
-func (a *App) confirmDirtyTab(win *mygo.Window, doc *document.Document) bool {
-	if doc == nil || !doc.IsDirty() {
-		return true
-	}
-	a.documents.Activate(doc)
-	// 激活标签时可能已经同步了磁盘内容并清除了未保存标记。
-	if !doc.IsDirty() {
-		return true
-	}
-	choice, err := a.dialogs.ConfirmClose(a.parentWindow(win), doc.DisplayName)
-	if err != nil {
-		_ = a.showError(win, "Could not Close", err)
-		return false
-	}
-	switch choice {
-	case closeCancel:
-		return false
-	case closeSave:
-		isSaved, err := a.saveDocument(win, doc, "")
-		return err == nil && isSaved
-	}
-	return true
-}

@@ -278,7 +278,7 @@ func (a *App) lockFileAccess(doc *document.Document) {
 
 // canShowFileDialog 要求文件所在的标签和窗口同时激活。
 func (a *App) canShowFileDialog(doc *document.Document) bool {
-	return a.documents.Active() == doc && a.windowHasFocus()
+	return !a.isQuitting && a.documents.Active() == doc && a.windowHasFocus()
 }
 
 // checkActiveFile 在标签或窗口激活时复查文件状态并处理待显示的提示。

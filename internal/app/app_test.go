@@ -82,6 +82,7 @@ func newTestApp(t *testing.T) (*App, *fakeDialogs) {
 	a := New()
 	dialogs := &fakeDialogs{}
 	a.dialogs = dialogs
+	a.settings.SetPath(filepath.Join(t.TempDir(), "settings.json"))
 	a.prepareStartup()
 	return a, dialogs
 }

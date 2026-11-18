@@ -9,10 +9,24 @@ import (
 
 // View 挂载标签侧栏、编辑器、状态栏和浮层。
 func (a *App) View() {
+	window := ui.Current()
+	ui.Watch(func() *ui.Theme {
+		a.documentRevision.Get()
+		return a.theme.UI
+	}, func(current, _ *ui.Theme) {
+		window.SetTheme(current)
+	})
 	a.handleKeys()
 
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		a.tabSidebar()
+		a.tabSidebar().Style(style.Order(func() int {
+			a.documentRevision.Get()
+			_, position := a.tabSidebarConfig()
+			if position == "right" {
+				return 1
+			}
+			return 0
+		}))
 		a.mainColumn()
 	})
 }

@@ -63,7 +63,7 @@ go tool mygo dev
   - [ ] Built-in theme switching
   - [ ] Custom themes
   - [ ] Hot Exit session restore
-  - [ ] Configuration file
+  - [x] Configuration file
   - [ ] Custom keyboard shortcuts
   - [ ] App icon
   - [ ] Localization

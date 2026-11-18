@@ -30,15 +30,28 @@ var (
 
 // tabSidebar 绘制垂直标签侧栏，位置和宽度由 tabs.position 与 tabs.width 决定。
 func (a *App) tabSidebar() ui.Element {
+	width := func() float32 {
+		a.documentRevision.Get()
+		width, _ := a.tabSidebarConfig()
+		return width
+	}
+	dividerEdge := func() style.Attr {
+		a.documentRevision.Get()
+		_, position := a.tabSidebarConfig()
+		if position == "right" {
+			return style.Left(0)
+		}
+		return style.Right(0)
+	}
 	return ui.Column().
-		Style(style.Width(160), style.Height(style.Fill), style.NoShrink(true),
+		Style(style.Width(width), style.Height(style.Fill), style.NoShrink(true),
 			style.Background(style.Palette.Surface)).
 		KeepFocus().
 		Children(func() {
 			a.tabList()
 			a.tabAdd()
 			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0),
-				style.Width(1), style.Background(style.Palette.Border), style.Right(0)).
+				style.Width(1), style.Background(style.Palette.Border), style.Dynamic(dividerEdge)).
 				PassThrough(true)
 		})
 }

@@ -100,6 +100,7 @@ func (a *App) finishSave(win *mygo.Window, doc *document.Document, title string,
 	if err != nil {
 		return false, a.showError(win, title, err)
 	}
+	a.onDocumentSynced(doc)
 	return true, nil
 }
 

@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/xueelf/textend/internal/document"
+	"github.com/xueelf/textend/internal/settings"
+	"github.com/xueelf/textend/internal/theme"
 )
 
 // defaultTabSize 是编辑器的缩进列数，与状态栏的 Spaces 显示一致。
@@ -14,6 +16,8 @@ const defaultTabSize = 2
 // App 持有窗口所需的服务、主题和界面状态。
 type App struct {
 	documents *document.Service
+	settings  *settings.Service
+	theme     theme.Variant
 	window    *mygo.Window
 	dialogs   dialogs
 
@@ -25,8 +29,10 @@ type App struct {
 func New() *App {
 	a := &App{
 		dialogs:          nativeDialogs{},
+		theme:            theme.ByID(theme.DefaultID),
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
+		settings:         settings.New(theme.DefaultID, theme.IDs()),
 	}
 
 	a.documents = document.New(a.newEditor)
@@ -35,12 +41,16 @@ func New() *App {
 		a.invalidateWindow()
 		a.updateSaveMenu()
 	})
+	a.settings.OnDidChange(a.onSettingChanged)
 	return a
 }
 
 // Run 创建窗口并运行应用。
 func (a *App) Run() error {
 	mygo.App.WhenReady(func() {
+		if dataDir, err := mygo.App.Path(mygo.PathUserData); err == nil {
+			a.loadSettings(dataDir)
+		}
 		a.prepareStartup()
 		a.createWindow()
 	})
@@ -57,7 +67,7 @@ func (a *App) newEditor() *editor.State {
 		TabSize:      defaultTabSize,
 		Label:        "Textend editor",
 	}
-	state.LineNumbers = editor.LineNumbersOn
+	a.configureEditor(state, a.settings.Current().Editor)
 	return state
 }
 

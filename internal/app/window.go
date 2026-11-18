@@ -7,6 +7,7 @@ import (
 
 // createWindow 创建窗口并挂上关闭监听；红叉后 Dock 重开也走这里。
 func (a *App) createWindow() {
+	mygo.Theme.SetSource(a.theme.Appearance)
 	mygo.App.SetMenu(a.menu())
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title:     "Textend",

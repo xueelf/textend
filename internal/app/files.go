@@ -1,0 +1,120 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/egoist/mygo"
+	"github.com/xueelf/textend/internal/document"
+)
+
+// openFile 显示原生 Open 对话框并打开选中的文件。
+func (a *App) openFile(win *mygo.Window) error {
+	path, err := a.dialogs.Open(a.parentWindow(win))
+	if err != nil {
+		return a.showError(win, "Could not Open", err)
+	}
+	if path == "" {
+		return nil
+	}
+	if err := a.openDocument(win, path, "Could not Open"); err != nil {
+		return err
+	}
+	a.requestEditorFocus()
+	return nil
+}
+
+// openDocument 打开或聚焦一个路径，并统一注册文件监听。
+func (a *App) openDocument(win *mygo.Window, path, errorTitle string) error {
+	if _, err := a.documents.Open(path); err != nil {
+		return a.showError(win, errorTitle, err)
+	}
+	return nil
+}
+
+// saveActive 保存当前文档。
+func (a *App) saveActive(win *mygo.Window) error {
+	doc := a.documents.Active()
+	if doc == nil || doc.Editor.ReadOnly {
+		return nil
+	}
+	_, err := a.saveDocument(win, doc, "")
+	return err
+}
+
+// saveActiveAs 为当前文档选择保存路径。
+func (a *App) saveActiveAs(win *mygo.Window) error {
+	doc := a.documents.Active()
+	if doc == nil {
+		return nil
+	}
+	_, err := a.saveDocumentAs(win, doc, "")
+	return err
+}
+
+// saveDocument 保存正文，无路径或只读标签转入另存为。
+func (a *App) saveDocument(win *mygo.Window, doc *document.Document, encodingID string) (bool, error) {
+	if doc.Path == "" || doc.Editor.ReadOnly {
+		return a.saveDocumentAs(win, doc, encodingID)
+	}
+	if encodingID != "" {
+		return a.finishSave(win, doc, "Could not Save with Encoding", a.documents.SaveWithEncoding(doc, encodingID))
+	}
+	return a.finishSave(win, doc, "Could not Save", a.documents.Save(doc))
+}
+
+// saveDocumentAs 用原生对话框选择路径。encodingID 为空时沿用当前编码。
+func (a *App) saveDocumentAs(win *mygo.Window, doc *document.Document, encodingID string) (bool, error) {
+	if !doc.CanSaveAs() {
+		return false, nil
+	}
+	a.documents.Activate(doc)
+	defaultPath := doc.Path
+	if defaultPath == "" {
+		defaultPath = "Untitled.txt"
+		if home, err := os.UserHomeDir(); err == nil {
+			defaultPath = filepath.Join(home, defaultPath)
+		}
+	}
+	path, err := a.dialogs.Save(a.parentWindow(win), defaultPath)
+	if err != nil {
+		return a.finishSave(win, doc, "Could not Save", err)
+	}
+	if path == "" || !a.documents.Contains(doc) {
+		return false, nil
+	}
+	var isAlreadyOpen bool
+	if encodingID == "" {
+		_, isAlreadyOpen, err = a.documents.SaveAs(doc, path)
+	} else {
+		_, isAlreadyOpen, err = a.documents.SaveAsWithEncoding(doc, path, encodingID)
+	}
+	if isAlreadyOpen {
+		return false, nil
+	}
+	return a.finishSave(win, doc, "Could not Save", err)
+}
+
+// finishSave 统一显示保存失败，并在成功后更新监听和通知同步结果。
+func (a *App) finishSave(win *mygo.Window, doc *document.Document, title string, err error) (bool, error) {
+	if err != nil {
+		return false, a.showError(win, title, err)
+	}
+	return true, nil
+}
+
+// parentWindow 返回对话框可用的父窗口。
+func (a *App) parentWindow(win *mygo.Window) *mygo.Window {
+	if win != nil {
+		return win
+	}
+	return a.window
+}
+
+// showError 显示原生错误对话框，并返回原错误。
+func (a *App) showError(win *mygo.Window, title string, err error) error {
+	if a.dialogs != nil {
+		_ = a.dialogs.Error(a.parentWindow(win), title, err)
+	}
+	return err
+}

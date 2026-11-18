@@ -9,6 +9,7 @@ import (
 
 // View 挂载标签侧栏、编辑器、状态栏和浮层。
 func (a *App) View() {
+	a.handleKeys()
 
 	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		a.tabSidebar()
@@ -63,4 +64,16 @@ func (a *App) mountEditor(state *editor.State) {
 // requestEditorFocus 在新建标签或关闭浮层后把焦点交回活动编辑器。
 func (a *App) requestEditorFocus() {
 	a.focusRevision.Update(func(request uint64) uint64 { return request + 1 })
+}
+
+// handleKeys 注册窗口级快捷键；浮层打开时暂停普通文件命令。
+func (a *App) handleKeys() {
+	for _, item := range a.fileMenuItems() {
+		if item.run == nil {
+			continue
+		}
+		ui.Shortcut(item.modifiers, item.key, func() {
+			_ = item.run(nil)
+		})
+	}
 }

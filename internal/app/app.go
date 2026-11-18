@@ -15,6 +15,7 @@ const defaultTabSize = 2
 type App struct {
 	documents *document.Service
 	window    *mygo.Window
+	dialogs   dialogs
 
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
@@ -23,6 +24,7 @@ type App struct {
 // New 构造应用服务并完成初始配置。窗口由 Run 创建。
 func New() *App {
 	a := &App{
+		dialogs:          nativeDialogs{},
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
 	}
@@ -31,6 +33,7 @@ func New() *App {
 	a.documents.OnDidChange(func() {
 		a.updateTitle()
 		a.invalidateWindow()
+		a.updateSaveMenu()
 	})
 	return a
 }

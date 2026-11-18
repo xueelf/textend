@@ -56,7 +56,7 @@ go tool mygo dev
 - [x] Editor
   - [ ] External file change detection and reload
   - [ ] File comparison
-- [ ] Menu bar
+- [x] Menu bar
   - [ ] Recent files
   - [ ] Update checks
 - [x] App

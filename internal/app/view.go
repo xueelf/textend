@@ -1,0 +1,51 @@
+package app
+
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/xueelf/textend/internal/document"
+)
+
+// View 挂载标签侧栏、编辑器、状态栏和浮层。
+func (a *App) View() {
+
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		a.tabSidebar()
+		a.mainColumn()
+	})
+}
+
+// mainColumn 保留编辑区布局，并在底部原地切换状态栏和命令输入框。
+func (a *App) mainColumn() {
+	ui.Column().Style(style.Grow(1), style.Height(style.Fill)).Children(func() {
+		ui.Box().Style(style.Grow(1), style.Width(style.Fill)).Children(func() {
+			ui.DynamicOn(func() *document.Document {
+				a.documentRevision.Get()
+				return a.documents.Active()
+			}, func(doc *document.Document) {
+				if doc != nil {
+					a.mountEditor(doc.Editor)
+				}
+			})
+		})
+	})
+}
+
+// mountEditor 只在切换活动标签时挂载对应 editor.State。
+func (a *App) mountEditor(state *editor.State) {
+	view := editor.View(state).Style(style.Width(style.Fill), style.Height(style.Fill))
+	ui.Watch(func() uint64 {
+		return a.focusRevision.Get()
+	}, func(request, _ uint64) {
+		if request != 0 && !view.FocusWithin() {
+			view.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+	})
+
+}
+
+// requestEditorFocus 在新建标签或关闭浮层后把焦点交回活动编辑器。
+func (a *App) requestEditorFocus() {
+	a.focusRevision.Update(func(request uint64) uint64 { return request + 1 })
+}

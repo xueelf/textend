@@ -49,7 +49,7 @@ go tool mygo dev
 
 ## Roadmap
 
-- [ ] Tab bar
+- [x] Tab bar
   - [ ] Tab context menu
   - [ ] Tab drag-and-drop reordering
   - [ ] File status indicators

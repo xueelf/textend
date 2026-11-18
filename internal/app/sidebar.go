@@ -1,0 +1,143 @@
+package app
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/xueelf/textend/internal/document"
+)
+
+const (
+	// tabRowHeight 是侧栏每一行的高度。
+	tabRowHeight = 30
+	// tabCloseSize 是关闭按钮的 30×30 命中区。
+	tabCloseSize = 30
+	// tabIconSize 是关闭按钮和 New Tab 图标的一致尺寸。
+	tabIconSize = 14
+	// tabLabelPadding 是标签文字的左侧内边距。
+	tabLabelPadding = 8
+	// tabEdgeFadeWidth 是默认状态下右缘的背景渐隐宽度。
+	tabEdgeFadeWidth = 16
+	// tabHoverFadeWidth 是悬停或选中时右缘的背景渐隐宽度。
+	tabHoverFadeWidth = 56
+)
+
+var (
+	iconPlus = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>`))
+)
+
+// tabSidebar 绘制垂直标签侧栏，位置和宽度由 tabs.position 与 tabs.width 决定。
+func (a *App) tabSidebar() ui.Element {
+	return ui.Column().
+		Style(style.Width(160), style.Height(style.Fill), style.NoShrink(true),
+			style.Background(style.Palette.Surface)).
+		KeepFocus().
+		Children(func() {
+			a.tabList()
+			a.tabAdd()
+			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0),
+				style.Width(1), style.Background(style.Palette.Border), style.Right(0)).
+				PassThrough(true)
+		})
+}
+
+// tabList 绘制纵向滚动、支持拖拽重排的标签列表。活动标签变化时自动滚进视口。
+func (a *App) tabList() {
+	items := func() []*document.Document {
+		a.documentRevision.Get()
+		return a.documents.Documents()
+	}
+	list := ui.List(items, func(doc *document.Document) *document.Document { return doc }, a.tabRow).
+		RowHeight(tabRowHeight).
+		Style(style.Grow(1), style.Width(style.Fill)).
+		KeepFocus()
+	list.Scrollbars(false)
+
+	ui.Watch(func() *document.Document {
+		a.documentRevision.Get()
+		return a.documents.Active()
+	}, func(doc, _ *document.Document) {
+		if index := slices.Index(a.documents.Documents(), doc); index >= 0 {
+			list.ScrollTo(index, 0)
+		}
+	})
+}
+
+// tabRow 绘制整行标签，文件名样式反映未保存、文件缺失和只读状态。
+func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
+	isHovered := ui.NewSignal(false)
+	isActive := func() bool {
+		a.documentRevision.Get()
+		return doc == a.documents.Active()
+	}
+	showsClose := func() bool {
+		return isHovered.Get() || isActive()
+	}
+	background := func() style.Color {
+		switch {
+		case isActive():
+			return style.Palette.Background
+		case isHovered.Get():
+			return style.Palette.SurfaceHover
+		default:
+			return style.Palette.Surface
+		}
+	}
+	labelColor := func() style.Color {
+		a.documentRevision.Get()
+		doc.Editor.Version()
+		switch {
+		case doc.IsDirty():
+			return style.Palette.Accent
+		case showsClose():
+			return style.Palette.Text
+		default:
+			return style.Palette.TextMuted
+		}
+	}
+	fadeWidth := func() float32 {
+		if showsClose() {
+			return tabHoverFadeWidth
+		}
+		return tabEdgeFadeWidth
+	}
+	gradient := func() style.Attr {
+		return ui.GradientFill(ui.LinearGradient{From: style.Transparent, To: background(), Angle: 90})
+	}
+
+	ui.Row().Style(style.Height(tabRowHeight), style.Width(style.Fill),
+		style.PaddingStart(tabLabelPadding), style.Align(style.Center), style.Overflow(style.Clip),
+		style.Cursor(style.CursorPointer), style.Background(background)).
+		OnHover(isHovered.Set).
+		OnClick(func() {
+			a.documents.Activate(doc)
+			a.requestEditorFocus()
+		}).
+		Children(func() {
+			ui.Text(func() string {
+				a.documentRevision.Get()
+				return doc.DisplayName
+			}).Style(style.NoWrap(true), style.Grow(1), style.FontSize(12),
+				style.TextColor(labelColor))
+			// 渐变和关闭按钮叠在文字上，文字按整行宽度排版。
+			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Right(0),
+				style.Width(fadeWidth), style.Height(tabRowHeight), style.Dynamic(gradient)).
+				PassThrough(true)
+		})
+}
+
+// tabAdd 绘制固定在侧栏底部的新建标签按钮。
+func (a *App) tabAdd() {
+	ui.Row().Style(style.Height(tabRowHeight), style.Width(style.Fill), style.NoShrink(true),
+		style.PaddingStart(tabLabelPadding), style.Gap(8), style.Align(style.Center),
+		style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border),
+		style.Cursor(style.CursorPointer), style.TextColor(style.Palette.TextMuted),
+		style.Hover(style.Background(style.Palette.SurfaceHover), style.TextColor(style.Palette.Text))).
+		Label("New Tab").
+		OnClick(func() { _ = a.newFile(nil) }).
+		Children(func() {
+			ui.Icon(iconPlus).Style(style.Size(tabIconSize, tabIconSize))
+			ui.Text("New Tab").Style(style.FontSize(12))
+		})
+}

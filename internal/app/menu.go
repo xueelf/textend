@@ -27,6 +27,8 @@ func (a *App) fileMenuItems() []fileMenuItem {
 		{},
 		{saveMenuLabel, ui.Cmd, ui.KeyS, a.saveActive},
 		{saveAsMenuLabel, ui.Cmd | ui.Shift, ui.KeyS, a.saveActiveAs},
+		{},
+		{"Close Tab", ui.Cmd, ui.KeyW, a.closeActiveTab},
 	}
 }
 

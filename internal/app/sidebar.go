@@ -24,7 +24,8 @@ const (
 )
 
 var (
-	iconPlus = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>`))
+	iconPlus  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>`))
+	iconClose = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>`))
 )
 
 // tabSidebar 绘制垂直标签侧栏，位置和宽度由 tabs.position 与 tabs.width 决定。
@@ -118,6 +119,7 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 			a.documents.Activate(doc)
 			a.requestEditorFocus()
 		}).
+		ContextMenu(func(menu *ui.Menu) { a.tabMenu(menu, doc, listRow.Index()) }).
 		Children(func() {
 			ui.Text(func() string {
 				a.documentRevision.Get()
@@ -128,7 +130,46 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Right(0),
 				style.Width(fadeWidth), style.Height(tabRowHeight), style.Dynamic(gradient)).
 				PassThrough(true)
+			ui.Show(showsClose, func() { a.tabClose(doc) })
 		})
+}
+
+// tabClose 绘制选中或悬停行的关闭按钮，保留最后一个空白标签的点击反馈。
+func (a *App) tabClose(doc *document.Document) {
+	canClose := ui.NewMemo(func() bool {
+		a.documentRevision.Get()
+		doc.Editor.Version()
+		return a.canCloseTab(doc)
+	})
+	ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Right(0),
+		style.Size(tabCloseSize, tabRowHeight), style.Align(style.Center), style.Justify(style.Center),
+		style.Cursor(style.CursorPointer), style.Opacity(func() float32 {
+			if canClose.Get() {
+				return 0.55
+			}
+			return 0.35
+		}), style.Hover(style.Opacity(0.9))).
+		Label("Close tab").
+		OnClick(func() { _ = a.closeTab(nil, doc) }).
+		Children(func() {
+			ui.Icon(iconClose).Style(style.Size(tabIconSize, tabIconSize),
+				style.TextColor(func() style.Color {
+					if canClose.Get() {
+						return style.Palette.Text
+					}
+					return style.Palette.TextMuted
+				}))
+		})
+}
+
+// tabMenu 注册右键菜单，并按打开菜单时的标签顺序禁用不可用的操作。
+func (a *App) tabMenu(menu *ui.Menu, doc *document.Document, index int) {
+	count := a.documents.Count()
+	menu.Item("Close").Shortcut(ui.Cmd, ui.KeyW).OnClick(func() { _ = a.closeTab(nil, doc) })
+	menu.Item("Close Others").Disabled(count <= 1).OnClick(func() { _ = a.closeOtherTabs(nil, doc) })
+	menu.Item("Close Below").Disabled(index+1 >= count).OnClick(func() { _ = a.closeTabsBelow(nil, doc) })
+	menu.Separator()
+	menu.Item("Close All").OnClick(func() { _ = a.closeAllTabs(nil) })
 }
 
 // tabAdd 绘制固定在侧栏底部的新建标签按钮。

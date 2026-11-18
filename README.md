@@ -50,7 +50,7 @@ go tool mygo dev
 ## Roadmap
 
 - [x] Tab bar
-  - [ ] Tab context menu
+  - [x] Tab context menu
   - [x] Tab drag-and-drop reordering
   - [ ] File status indicators
 - [x] Editor

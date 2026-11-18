@@ -69,12 +69,12 @@ go tool mygo dev
   - [ ] Localization
 - [ ] Command palette
   - [ ] Tab completion
-- [ ] Status bar
-  - [ ] Cursor line and column
+- [x] Status bar
+  - [x] Cursor line and column
   - [ ] Encoding switching
   - [ ] Line ending conversion
   - [ ] Mixed line ending indicator
-  - [ ] Indentation display
+  - [x] Indentation display
   - [ ] Language indicator
 - [ ] Extension system
   - [ ] Syntax highlighting

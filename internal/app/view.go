@@ -44,6 +44,7 @@ func (a *App) mainColumn() {
 				}
 			})
 		})
+		a.statusBar()
 	})
 }
 

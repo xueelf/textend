@@ -63,6 +63,28 @@ func TestIsDirtyComparesOriginalLineEndings(t *testing.T) {
 	}
 }
 
+func TestReorderTabs(t *testing.T) {
+	s := newTestService()
+	dir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Open(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 将第一个标签 a.txt 移到末尾。
+	s.Reorder([]int{0}, 3)
+	tabs := s.Documents()
+	got := []string{tabs[0].DisplayName, tabs[1].DisplayName, tabs[2].DisplayName}
+	if got[0] != "b.txt" || got[1] != "c.txt" || got[2] != "a.txt" {
+		t.Errorf("after Reorder([0], 3), tabs = %v, want [b.txt c.txt a.txt]", got)
+	}
+}
+
 func TestOpenAndSaveAsKeepDocumentIdentity(t *testing.T) {
 	service := newTestService()
 	dir, err := filepath.EvalSymlinks(t.TempDir())

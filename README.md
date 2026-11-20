@@ -51,7 +51,7 @@ go tool mygo dev
 
 - [x] Tab bar
   - [ ] Tab context menu
-  - [ ] Tab drag-and-drop reordering
+  - [x] Tab drag-and-drop reordering
   - [ ] File status indicators
 - [x] Editor
   - [ ] External file change detection and reload

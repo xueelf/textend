@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/xueelf/textend/internal/atomicfile"
 )
@@ -126,6 +127,24 @@ func (s *Service) Restore(state RestoreState) (*Document, error) {
 
 	s.notify()
 	return doc, nil
+}
+
+// Reorder 把选中的标签移动到原列表中下标 to 的位置之前。
+func (s *Service) Reorder(rows []int, to int) {
+	s.mu.Lock()
+	if len(rows) == 0 || to < 0 || to > len(s.documents) {
+		s.mu.Unlock()
+		return
+	}
+	for _, row := range rows {
+		if row < 0 || row >= len(s.documents) {
+			s.mu.Unlock()
+			return
+		}
+	}
+	s.documents = ui.MoveItems(s.documents, rows, to)
+	s.mu.Unlock()
+	s.notify()
 }
 
 // Active 返回当前文档，没有活动标签时返回 nil。

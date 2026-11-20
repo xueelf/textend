@@ -50,6 +50,10 @@ func (a *App) tabList() {
 	}
 	list := ui.List(items, func(doc *document.Document) *document.Document { return doc }, a.tabRow).
 		RowHeight(tabRowHeight).
+		Reorder(func(rows []int, to int) {
+			a.documents.Reorder(rows, to)
+			a.requestEditorFocus()
+		}).
 		Style(style.Grow(1), style.Width(style.Fill)).
 		KeepFocus()
 	list.Scrollbars(false)

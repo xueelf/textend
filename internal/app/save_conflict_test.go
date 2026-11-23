@@ -108,6 +108,53 @@ func TestSaveChecksDiskBeforeWatcherDispatch(t *testing.T) {
 	}
 }
 
+// TestSavePreservesOriginalBytesWhenClean 覆盖同一字符有多个字节表示时的普通保存。
+func TestSavePreservesOriginalBytesWhenClean(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		encoding   string
+		source     string
+		wantBuffer string
+	}{
+		{name: "Big5", encoding: "Big5", source: "\xa2\xcc\r\na", wantBuffer: "十\na"},
+		{name: "CP932", encoding: "Shift-JIS", source: "\x87\x90\r\na", wantBuffer: "≒\na"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+
+			path := filepath.Join(t.TempDir(), "notes.txt")
+			if err := os.WriteFile(path, []byte(test.source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.openDocument(nil, path, "Could not Open"); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.applyDocumentEncoding(nil, false, test.encoding); err != nil {
+				t.Fatal(err)
+			}
+			doc := application.documents.Active()
+			if text, isDirty := doc.Editor.Buffer.String(), doc.IsDirty(); text != test.wantBuffer || isDirty {
+				t.Fatalf("before save, buffer = %q, dirty = %t, want %q and clean", text, isDirty, test.wantBuffer)
+			}
+
+			tester := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(tester.Close)
+			tester.Frame()
+			tester.Key(ui.Cmd, ui.KeyS)
+			saved, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(saved) != test.source {
+				t.Errorf("saved bytes = %x, want unchanged %x", saved, test.source)
+			}
+			if doc.IsDirty() || dialogs.diskChangePrompts != 0 || len(dialogs.errors) != 0 {
+				t.Errorf("after save, dirty = %t, prompts = %d, errors = %v, want clean with no dialogs", doc.IsDirty(), dialogs.diskChangePrompts, dialogs.errors)
+			}
+		})
+	}
+}
+
 // diskChangeTestDialogs 在原生对话框返回选择前模拟新的外部写入。
 type diskChangeTestDialogs struct {
 	*fakeDialogs

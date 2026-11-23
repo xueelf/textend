@@ -101,6 +101,40 @@ func TestSessionRestoreUsesCurrentDiskUTF8BOM(t *testing.T) {
 	}
 }
 
+func TestSavePreservesReopenedUTF8BOMOnUnchangedDisk(t *testing.T) {
+	const body = "original text\n"
+	for _, test := range []struct {
+		encoding       string
+		originalPrefix string
+		wantPrefix     string
+	}{
+		{encoding: "UTF-8", originalPrefix: testUTF8BOM},
+		{encoding: "UTF-8 BOM", wantPrefix: testUTF8BOM},
+	} {
+		t.Run(test.encoding, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			path := filepath.Join(t.TempDir(), "notes.txt")
+			if err := os.WriteFile(path, []byte(test.originalPrefix+body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.openDocument(nil, path, "Could not Open"); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.applyDocumentEncoding(nil, false, test.encoding); err != nil {
+				t.Fatal(err)
+			}
+			assertUTF8BOMDiskText(t, path, test.originalPrefix+body)
+			if err := application.saveActive(nil); err != nil {
+				t.Fatal(err)
+			}
+			assertUTF8BOMDiskText(t, path, test.wantPrefix+body)
+			if label := document.EncodingLabel(application.documents.Active()); label != test.encoding || len(dialogs.errors) != 0 {
+				t.Errorf("chosen encoding = %q, want %q, errors = %v", label, test.encoding, dialogs.errors)
+			}
+		})
+	}
+}
+
 // assertUTF8BOMDiskText 比较包含 BOM 和逐行行尾的完整文件内容。
 func assertUTF8BOMDiskText(t *testing.T, path, want string) {
 	t.Helper()

@@ -71,7 +71,7 @@ go tool mygo dev
   - [ ] Tab completion
 - [x] Status bar
   - [x] Cursor line and column
-  - [ ] Encoding switching
+  - [x] Encoding switching
   - [x] Line ending conversion
   - [x] Mixed line ending indicator
   - [x] Indentation display

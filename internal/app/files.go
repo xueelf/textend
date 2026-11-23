@@ -21,6 +21,28 @@ func (a *App) applyLineEnding(doc *document.Document, ending string) {
 	}
 }
 
+// applyDocumentEncoding 对当前活动文档应用编码（重开、预设或另存）。
+func (a *App) applyDocumentEncoding(win *mygo.Window, isSave bool, encodingID string) error {
+	doc := a.documents.Active()
+	if doc == nil || doc.Editor.ReadOnly {
+		return nil
+	}
+	if isSave {
+		_, err := a.saveDocument(win, doc, encodingID)
+		return err
+	}
+	if doc.Path == "" {
+		if info, ok := document.FindEncoding(encodingID); ok {
+			doc.SetEncodingPreset(info)
+		}
+		return nil
+	}
+	if err := a.documents.ReopenWithEncoding(doc, encodingID); err != nil {
+		return a.showError(win, "Could not Reopen with Encoding", err)
+	}
+	return nil
+}
+
 // openFile 显示原生 Open 对话框并打开选中的文件。
 func (a *App) openFile(win *mygo.Window) error {
 	path, err := a.dialogs.Open(a.parentWindow(win))
@@ -147,6 +169,19 @@ func (a *App) finishSave(win *mygo.Window, doc *document.Document, title string,
 	a.watchDocument(doc)
 	a.onDocumentSynced(doc)
 	return true, nil
+}
+
+// detectActiveEncoding 重新检测当前活动文件的编码。
+func (a *App) detectActiveEncoding(win *mygo.Window) error {
+	doc := a.documents.Active()
+	if doc == nil || doc.Path == "" || doc.Editor.ReadOnly {
+		return nil
+	}
+	if err := a.documents.DetectEncoding(doc); err != nil {
+		return a.showError(win, "Could not Detect Encoding", err)
+	}
+	a.requestEditorFocus()
+	return nil
 }
 
 // parentWindow 返回对话框可用的父窗口。

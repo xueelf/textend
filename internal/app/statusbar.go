@@ -56,12 +56,15 @@ func (a *App) statusItems() {
 		label, isMixed := document.LineEndingLabel(doc.Editor.Buffer)
 		return eolStatus{Label: label, IsMixed: isMixed}
 	})
-	statusStaticItem(encoding)
+	encodingAnchor := statusActionItem(encoding, func() bool { return false },
+		func() bool { return a.overlaySignal.Get() == overlayEncoding },
+		func() { a.toggleStatusPicker(overlayEncoding) })
 	eolAnchor := statusActionItem(func() string { return eol.Get().Label }, func() bool { return eol.Get().IsMixed },
 		func() bool { return a.overlaySignal.Get() == overlayEOL },
 		func() { a.toggleStatusPicker(overlayEOL) })
 
 	ui.Show(func() bool { return a.overlaySignal.Get() == overlayEOL }, func() { a.renderEOLPicker(eolAnchor) })
+	ui.Show(func() bool { return a.overlaySignal.Get() == overlayEncoding }, func() { a.renderEncodingPicker(encodingAnchor) })
 
 	statusStaticItem(fmt.Sprintf("Spaces: %d", defaultTabSize))
 	statusStaticItem("Plain Text")

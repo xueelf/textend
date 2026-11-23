@@ -67,8 +67,8 @@ go tool mygo dev
   - [ ] Custom keyboard shortcuts
   - [ ] App icon
   - [ ] Localization
-- [ ] Command palette
-  - [ ] Tab completion
+- [x] Command palette
+  - [x] Tab completion
 - [x] Status bar
   - [x] Cursor line and column
   - [x] Encoding switching

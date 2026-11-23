@@ -9,6 +9,54 @@ import (
 	"github.com/xueelf/textend/internal/document"
 )
 
+// TestPaletteReplacesEncodingPicker 验证同一快捷键可以从编码选择器切换到命令面板，再关闭面板。
+func TestPaletteReplacesEncodingPicker(t *testing.T) {
+	application, _ := newTestApp(t)
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+	if err := tester.Click("UTF-8"); err != nil {
+		t.Fatal(err)
+	}
+	if got := application.overlaySignal.Peek(); got != overlayEncoding {
+		t.Fatalf("clicking UTF-8 on Untitled: overlay = %v, want overlayEncoding", got)
+	}
+	for _, want := range []overlayKind{overlayPalette, overlayNone} {
+		tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+		if got := application.overlaySignal.Peek(); got != want {
+			t.Fatalf("Cmd+Shift+P: overlay = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestPaletteLineEndingRefreshesTab(t *testing.T) {
+	a, _ := newTestApp(t)
+	file := filepath.Join(t.TempDir(), "line-endings.txt")
+	if err := os.WriteFile(file, []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.documents.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tester := ui.NewTester(a.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tester.Type("line-ending CRLF")
+	revision := a.documentRevision.Peek()
+	tester.Key(0, ui.KeyEnter)
+
+	if got := doc.Editor.Buffer.LineEnding(); got != "\r\n" {
+		t.Fatalf("line ending = %q, want CRLF", got)
+	}
+	if !doc.IsDirty() || a.documentRevision.Peek() == revision {
+		t.Error("line ending conversion must mark the buffer dirty and notify the tab view")
+	}
+	if !tester.HasExactText("CRLF") {
+		t.Error("the status bar must show CRLF")
+	}
+}
+
 func TestEOLAndEncodingPickers(t *testing.T) {
 	a, _ := newTestApp(t)
 	file := filepath.Join(t.TempDir(), "sample.txt")

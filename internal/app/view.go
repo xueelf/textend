@@ -44,7 +44,10 @@ func (a *App) mainColumn() {
 				}
 			})
 		})
-		a.statusBar()
+		ui.Show(func() bool { return a.overlaySignal.Get() == overlayPalette }, func() {
+			ui.Box().Style(style.Height(statusBarHeight), style.Width(style.Fill))
+			a.renderPalette()
+		}, a.statusBar)
 	})
 }
 
@@ -86,6 +89,13 @@ func (a *App) requestEditorFocus() {
 
 // handleKeys 注册窗口级快捷键；浮层打开时暂停普通文件命令。
 func (a *App) handleKeys() {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() {
+		if a.overlaySignal.Peek() == overlayPalette {
+			a.closeOverlay()
+		} else {
+			a.openPalette()
+		}
+	})
 	for _, item := range a.fileMenuItems() {
 		if item.run == nil {
 			continue

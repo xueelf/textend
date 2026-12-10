@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/xueelf/textend/internal/atomicfile"
 )
 
 var errDocumentNotOpen = errors.New("document is not open")
@@ -112,6 +113,30 @@ func (s *Service) Contains(doc *Document) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return slices.Contains(s.documents, doc)
+}
+
+// ByPath 查找指定路径已打开的文档；未打开时返回 nil。
+func (s *Service) ByPath(path string) *Document {
+	canonical, err := canonicalPath(path)
+	if err != nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.documentAtPathLocked(canonical)
+}
+
+// documentAtPathLocked 在持有读锁或写锁时查找路径及其在文件系统中的别名。
+func (s *Service) documentAtPathLocked(path string) *Document {
+	if doc := s.byPath[path]; doc != nil {
+		return doc
+	}
+	for _, doc := range s.documents {
+		if doc.Path != "" && atomicfile.SameTarget(doc.Path, path) {
+			return doc
+		}
+	}
+	return nil
 }
 
 // Activate 激活文档。忽略已关闭的文档。

@@ -2,6 +2,7 @@ package document
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -85,6 +86,46 @@ func (s *Service) Reset() {
 	s.byPath = make(map[string]*Document)
 	s.mu.Unlock()
 	s.notify()
+}
+
+// Restore 恢复一个标签。路径冲突时中止恢复，避免合并标签后丢失其中一份草稿。
+func (s *Service) Restore(state RestoreState) (*Document, error) {
+	if s.newEditor == nil {
+		return nil, errors.New("document: missing editor factory")
+	}
+	var path string
+	if state.Path != "" {
+		canonical, err := canonicalPath(state.Path)
+		if err != nil {
+			return nil, err
+		}
+		path = canonical
+	}
+
+	buffer := editor.NewBuffer(state.Text)
+
+	s.mu.Lock()
+	if path != "" && s.documentAtPathLocked(path) != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("document: cannot restore %q: multiple tabs refer to %q", state.Path, path)
+	}
+	doc := s.newDocument(buffer)
+	if path != "" {
+		s.setPathLocked(doc, path)
+	}
+	doc.Encoding = state.Encoding
+	doc.BOM = state.BOM
+	doc.Stamp = state.Stamp
+	doc.IsMarkedDirty = state.Dirty
+	doc.Missing = state.Missing
+	doc.DiskChangePending = state.DiskChangePending
+	doc.SetAccessLocked(state.AccessLocked)
+	s.documents = append(s.documents, doc)
+	s.active = doc
+	s.mu.Unlock()
+
+	s.notify()
+	return doc, nil
 }
 
 // Active 返回当前文档，没有活动标签时返回 nil。

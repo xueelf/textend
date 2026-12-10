@@ -15,6 +15,35 @@ func newTestService() *Service {
 	return New(func() *editor.State { return &editor.State{} })
 }
 
+func TestRestoreDoesNotSwallowBlankUntitled(t *testing.T) {
+	s := newTestService()
+	file := filepath.Join(t.TempDir(), "clean.txt")
+	if err := os.WriteFile(file, []byte("clean content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Restore(RestoreState{Encoding: "UTF-8"}); err != nil {
+		t.Fatalf("Restore blank untitled: %v", err)
+	}
+	if _, err := s.Restore(RestoreState{Path: file, Encoding: "UTF-8", Text: "clean content\n"}); err != nil {
+		t.Fatalf("Restore clean file: %v", err)
+	}
+
+	tabs := s.Documents()
+	if len(tabs) != 2 {
+		t.Fatalf("len(Documents()) = %d, want 2 (blank untitled must not be swallowed)", len(tabs))
+	}
+	if !tabs[0].IsBlankUntitled() || tabs[0].DisplayName != "Untitled" {
+		t.Errorf("tabs[0] = %+v, want blank untitled", tabs[0])
+	}
+	if tabs[1].DisplayName != "clean.txt" {
+		t.Errorf("restored file name = %q, want clean.txt", tabs[1].DisplayName)
+	}
+	if tabs[1].Editor.Buffer.String() != "clean content\n" {
+		t.Errorf("tabs[1] text = %q, want %q", tabs[1].Editor.Buffer.String(), "clean content\n")
+	}
+}
+
 func TestIsDirtyComparesOriginalLineEndings(t *testing.T) {
 	const baseline = "first\r\nsecond\nthird\r"
 	doc := Document{
@@ -191,6 +220,44 @@ func TestEncodingAndLineEndingsPreserved(t *testing.T) {
 	savedGBK, _ := os.ReadFile(gbkPath)
 	if !bytes.Equal(savedGBK, gbkBytes) {
 		t.Errorf("saved GBK = %x, want %x", savedGBK, gbkBytes)
+	}
+}
+
+func TestSaveAsWithEncodingCommitsAfterWrite(t *testing.T) {
+	const text = "你好\r\nsecond\nthird\r"
+	service := newTestService()
+	doc, err := service.Restore(RestoreState{Text: text, Encoding: "UTF-8", Dirty: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	path := filepath.Join(directory, "notes.txt")
+	if _, _, err := service.SaveAsWithEncoding(doc, path, "ISO-8859-1"); err == nil {
+		t.Fatal("SaveAsWithEncoding succeeded with unencodable text")
+	}
+	if _, _, err := service.SaveAsWithEncoding(doc, directory, "UTF-8 BOM"); err == nil {
+		t.Fatal("SaveAsWithEncoding succeeded when the target was a directory")
+	}
+	if doc.Path != "" || EncodingLabel(doc) != "UTF-8" || !doc.IsDirty() || doc.Stamp != (FileStamp{}) {
+		t.Fatalf("failed SaveAsWithEncoding changed the document: %+v", doc)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("unencodable text created the target: %v", err)
+	}
+
+	saved, alreadyOpen, err := service.SaveAsWithEncoding(doc, path, "UTF-8 BOM")
+	if err != nil || alreadyOpen || saved != doc || EncodingLabel(doc) != "UTF-8 BOM" || doc.IsDirty() {
+		t.Fatalf("SaveAsWithEncoding = (%p, %t, %v), document = %+v", saved, alreadyOpen, err, doc)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != utf8BOM+text {
+		t.Fatalf("encoded text = %q, %v; want %q", data, err, utf8BOM+text)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := NewFileStamp(info, text, true); doc.Stamp != want {
+		t.Errorf("saved stamp = %+v, want %+v", doc.Stamp, want)
 	}
 }
 

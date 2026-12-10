@@ -1,0 +1,187 @@
+package document
+
+import (
+	"errors"
+	"slices"
+	"sync"
+
+	"github.com/egoist/mygo/ui/editor"
+)
+
+var errDocumentNotOpen = errors.New("document is not open")
+
+// RestoreState 是从会话恢复一个标签所需的最小状态。
+type RestoreState struct {
+	Path string
+	// Text 是调用方已准备好的缓冲区文本，包含逐行行尾。
+	Text              string
+	Encoding          string
+	BOM               bool
+	Dirty             bool
+	Missing           bool
+	AccessLocked      bool
+	Stamp             FileStamp
+	DiskChangePending bool
+}
+
+// Service 持有已打开文档、标签顺序和活动文档。
+type Service struct {
+	mu        sync.RWMutex
+	documents []*Document
+	active    *Document
+	byPath    map[string]*Document
+	changed   []func()
+	newEditor func() *editor.State
+}
+
+// New 创建文档服务，由 newEditor 为每个标签提供独立的编辑器状态。
+func New(newEditor func() *editor.State) *Service {
+	return &Service{byPath: make(map[string]*Document), newEditor: newEditor}
+}
+
+// New 优先激活已有的空白未命名标签，找不到时再新建。
+func (s *Service) New() (*Document, error) {
+	if s.newEditor == nil {
+		return nil, errors.New("document: missing editor factory")
+	}
+
+	s.mu.Lock()
+	if doc := s.blankDocumentLocked(); doc != nil {
+		wasActive := s.active == doc
+		s.active = doc
+		s.mu.Unlock()
+		if !wasActive {
+			s.notify()
+		}
+		return doc, nil
+	}
+
+	doc := s.newDocument(editor.NewBuffer(""))
+	s.documents = append(s.documents, doc)
+	s.active = doc
+	s.mu.Unlock()
+
+	s.notify()
+	return doc, nil
+}
+
+// newDocument 创建文档，并将缓冲区交给文档自己的编辑器状态。
+func (s *Service) newDocument(buffer *editor.Buffer) *Document {
+	state := s.newEditor()
+	state.Buffer = buffer
+	return &Document{
+		DisplayName: "Untitled",
+		Editor:      state,
+		Encoding:    "UTF-8",
+	}
+}
+
+// Reset 清空所有标签和路径表，不创建新的空白标签。
+func (s *Service) Reset() {
+	s.mu.Lock()
+	s.documents = nil
+	s.active = nil
+	s.byPath = make(map[string]*Document)
+	s.mu.Unlock()
+	s.notify()
+}
+
+// Active 返回当前文档，没有活动标签时返回 nil。
+func (s *Service) Active() *Document {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.active
+}
+
+// Count 返回打开的标签数，无需复制整个文档列表。
+func (s *Service) Count() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.documents)
+}
+
+// Documents 返回按当前标签顺序排列的文档快照。
+func (s *Service) Documents() []*Document {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.documents)
+}
+
+// Contains 报告 doc 是否仍属于打开的文档列表。
+func (s *Service) Contains(doc *Document) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Contains(s.documents, doc)
+}
+
+// Activate 激活文档。忽略已关闭的文档。
+func (s *Service) Activate(doc *Document) {
+	s.mu.Lock()
+	if s.active == doc || !slices.Contains(s.documents, doc) {
+		s.mu.Unlock()
+		return
+	}
+	s.active = doc
+	s.mu.Unlock()
+	s.notify()
+}
+
+// Close 关闭标签后，恢复此前的活动标签。若该标签已关闭，优先选择原位置的下一个标签。
+func (s *Service) Close(doc, previousActive *Document) error {
+	s.mu.Lock()
+	index := slices.Index(s.documents, doc)
+	if index < 0 {
+		s.mu.Unlock()
+		return errDocumentNotOpen
+	}
+
+	if path := doc.Path; path != "" && s.byPath[path] == doc {
+		delete(s.byPath, path)
+	}
+	wasActive := s.active == doc
+	s.documents = slices.Delete(s.documents, index, index+1)
+	if wasActive {
+		switch {
+		case len(s.documents) == 0:
+			s.active = nil
+		case slices.Contains(s.documents, previousActive):
+			s.active = previousActive
+		default:
+			s.active = s.documents[min(index, len(s.documents)-1)]
+		}
+	}
+	s.mu.Unlock()
+
+	s.notify()
+	return nil
+}
+
+// OnDidChange 在标签新建、打开、激活、保存、排序或关闭后调用 fn。
+func (s *Service) OnDidChange(fn func()) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.changed = append(s.changed, fn)
+	s.mu.Unlock()
+}
+
+// blankDocumentLocked 返回第一个空白 Untitled，调用方持有锁。
+func (s *Service) blankDocumentLocked() *Document {
+	for _, doc := range s.documents {
+		if doc.IsBlankUntitled() {
+			return doc
+		}
+	}
+	return nil
+}
+
+// notify 在锁之外调用所有变更监听。
+func (s *Service) notify() {
+	s.mu.RLock()
+	listeners := slices.Clone(s.changed)
+	s.mu.RUnlock()
+	for _, fn := range listeners {
+		fn()
+	}
+}

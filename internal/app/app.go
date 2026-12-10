@@ -2,6 +2,8 @@
 package app
 
 import (
+	"os"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -23,6 +25,11 @@ type App struct {
 
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
+
+	readFile func(string) ([]byte, error)
+
+	windowHasFocus   func() bool
+	isFileDialogOpen bool
 }
 
 // New 构造应用服务并完成初始配置。窗口由 Run 创建。
@@ -32,14 +39,17 @@ func New() *App {
 		theme:            theme.ByID(theme.DefaultID),
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
+		readFile:         os.ReadFile,
 		settings:         settings.New(theme.DefaultID, theme.IDs()),
 	}
+	a.windowHasFocus = func() bool { return a.window != nil && a.window.IsFocused() }
 
 	a.documents = document.New(a.newEditor)
 	a.documents.OnDidChange(func() {
 		a.updateTitle()
 		a.invalidateWindow()
 		a.updateSaveMenu()
+		a.checkActiveFile()
 	})
 	a.settings.OnDidChange(a.onSettingChanged)
 	return a
@@ -76,9 +86,4 @@ func (a *App) prepareStartup() {
 	if a.documents.Count() == 0 {
 		_, _ = a.documents.New()
 	}
-}
-
-// invalidateWindow 通知界面读取最新的文档和设置。
-func (a *App) invalidateWindow() {
-	a.documentRevision.Update(func(revision uint64) uint64 { return revision + 1 })
 }

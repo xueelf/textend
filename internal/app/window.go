@@ -19,6 +19,8 @@ func (a *App) createWindow() {
 		Content:   ui.View(a.View),
 	})
 	a.updateTitle()
+	a.window.OnFocus(a.checkActiveFile)
+	a.checkActiveFile()
 }
 
 // updateTitle 将窗口标题更新为当前活动文件的完整路径；无路径 Untitled

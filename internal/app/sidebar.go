@@ -123,6 +123,10 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 	gradient := func() style.Attr {
 		return ui.GradientFill(ui.LinearGradient{From: style.Transparent, To: background(), Angle: 90})
 	}
+	isReadOnly := func() bool {
+		a.documentRevision.Get()
+		return doc.Editor.ReadOnly
+	}
 
 	ui.Row().Style(style.Height(tabRowHeight), style.Width(style.Fill),
 		style.PaddingStart(tabLabelPadding), style.Align(style.Center), style.Overflow(style.Clip),
@@ -132,13 +136,28 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 			a.documents.Activate(doc)
 			a.requestEditorFocus()
 		}).
+		Tooltip(func() string {
+			if isReadOnly() {
+				return "Read-only · Permission denied"
+			}
+			return ""
+		}).
 		ContextMenu(func(menu *ui.Menu) { a.tabMenu(menu, doc, listRow.Index()) }).
 		Children(func() {
 			ui.Text(func() string {
 				a.documentRevision.Get()
 				return doc.DisplayName
 			}).Style(style.NoWrap(true), style.Grow(1), style.FontSize(12),
-				style.TextColor(labelColor))
+				style.TextColor(labelColor), style.Strikethrough(func() bool {
+					a.documentRevision.Get()
+					return doc.Missing
+				}), style.WavyUnderline(isReadOnly), style.UnderlineOffset(2),
+				style.DecorationColor(func() style.Color {
+					if isReadOnly() {
+						return style.Palette.Text
+					}
+					return style.Color{}
+				}))
 			// 渐变和关闭按钮叠在文字上，文字按整行宽度排版。
 			ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Right(0),
 				style.Width(fadeWidth), style.Height(tabRowHeight), style.Dynamic(gradient)).

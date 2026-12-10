@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -52,15 +54,38 @@ func (a *App) saveActiveAs(win *mygo.Window) error {
 	return err
 }
 
-// saveDocument 保存正文，无路径或只读标签转入另存为。
+// saveDocument 在写回原路径前核对磁盘，encodingID 为空时保留当前编码。
 func (a *App) saveDocument(win *mygo.Window, doc *document.Document, encodingID string) (bool, error) {
 	if doc.Path == "" || doc.Editor.ReadOnly {
 		return a.saveDocumentAs(win, doc, encodingID)
 	}
+	title := "Could not Save"
 	if encodingID != "" {
-		return a.finishSave(win, doc, "Could not Save with Encoding", a.documents.SaveWithEncoding(doc, encodingID))
+		title = "Could not Save with Encoding"
 	}
-	return a.finishSave(win, doc, "Could not Save", a.documents.Save(doc))
+	path := doc.Path
+	version, err := a.readDiskVersion(path, doc.Encoding)
+	if isDiskFileMissing(err) {
+		return a.saveDocumentAs(win, doc, encodingID)
+	}
+	if errors.Is(err, os.ErrPermission) {
+		err = fmt.Errorf("%w: %w", document.ErrFileAccessDenied, err)
+	}
+	if err != nil {
+		return a.finishSave(win, doc, title, err)
+	}
+	result, err := a.reconcileDiskChange(win, doc, path, version)
+	if err != nil || result == diskCheckStopSave {
+		// Keep Changes 先接受新的基线，用户再次保存时才写回草稿。
+		return false, err
+	}
+	if encodingID != "" {
+		return a.finishSave(win, doc, title, a.documents.SaveWithEncoding(doc, encodingID))
+	}
+	if result == diskCheckSynced {
+		return true, nil
+	}
+	return a.finishSave(win, doc, title, a.documents.Save(doc))
 }
 
 // saveDocumentAs 用原生对话框选择路径。encodingID 为空时沿用当前编码。
@@ -97,6 +122,11 @@ func (a *App) saveDocumentAs(win *mygo.Window, doc *document.Document, encodingI
 
 // finishSave 统一显示保存失败，并在成功后更新监听和通知同步结果。
 func (a *App) finishSave(win *mygo.Window, doc *document.Document, title string, err error) (bool, error) {
+	if errors.Is(err, document.ErrFileAccessDenied) {
+		// 写入前确认权限不足，使用文件的只读提示。
+		a.applyDiskAccessFailure(doc, err)
+		return a.showFileAccessWarning(win, doc)
+	}
 	if err != nil {
 		return false, a.showError(win, title, err)
 	}

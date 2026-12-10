@@ -29,3 +29,10 @@ func TestIsDirtyComparesOriginalLineEndings(t *testing.T) {
 		t.Fatal("matching per-line endings and text should update the clean baseline")
 	}
 }
+
+func TestDetectUTF8WithSingleNUL(t *testing.T) {
+	const text = "\x00abc"
+	if decoded, encoding, hasBOM := decodeDocument([]byte(text)); decoded != text || encoding != "UTF-8" || hasBOM {
+		t.Errorf("decodeDocument(%q) = (%q, %q, %t), want UTF-8 text without BOM", text, decoded, encoding, hasBOM)
+	}
+}

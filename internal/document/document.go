@@ -86,6 +86,11 @@ type Document struct {
 	HasPendingFileReadWarning bool
 }
 
+// SetEncodingPreset 设置选择器选中的编码及其 BOM 预设，不读取或写入文件。
+func (d *Document) SetEncodingPreset(info EncodingInfo) {
+	d.Encoding, d.BOM = info.encodingPreset()
+}
+
 // SyncDiskStamp 接受最新的磁盘指纹并同步保存用的 BOM。
 func (d *Document) SyncDiskStamp(stamp FileStamp) {
 	d.BOM = d.Stamp.SaveBOMAfter(stamp, d.BOM)

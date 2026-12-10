@@ -72,8 +72,8 @@ go tool mygo dev
 - [x] Status bar
   - [x] Cursor line and column
   - [ ] Encoding switching
-  - [ ] Line ending conversion
-  - [ ] Mixed line ending indicator
+  - [x] Line ending conversion
+  - [x] Mixed line ending indicator
   - [x] Indentation display
   - [ ] Language indicator
 - [ ] Extension system

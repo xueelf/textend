@@ -11,6 +11,8 @@ import (
 // statusBarHeight 与原型图的状态栏高度一致。
 const statusBarHeight = 30
 
+var iconChevronDown = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>`))
+
 // statusBar 绘制 30px 的核心状态区。
 func (a *App) statusBar() {
 	// MyGo beta.10 的命中检测会跳过静态项，点击 Spaces 或 Plain Text 时 KeepFocus 无法保焦。
@@ -54,9 +56,13 @@ func (a *App) statusItems() {
 		label, isMixed := document.LineEndingLabel(doc.Editor.Buffer)
 		return eolStatus{Label: label, IsMixed: isMixed}
 	})
-
 	statusStaticItem(encoding)
-	statusStaticItem(func() string { return eol.Get().Label })
+	eolAnchor := statusActionItem(func() string { return eol.Get().Label }, func() bool { return eol.Get().IsMixed },
+		func() bool { return a.overlaySignal.Get() == overlayEOL },
+		func() { a.toggleStatusPicker(overlayEOL) })
+
+	ui.Show(func() bool { return a.overlaySignal.Get() == overlayEOL }, func() { a.renderEOLPicker(eolAnchor) })
+
 	statusStaticItem(fmt.Sprintf("Spaces: %d", defaultTabSize))
 	statusStaticItem("Plain Text")
 }
@@ -71,5 +77,28 @@ type eolStatus struct {
 func statusStaticItem[V ui.StringValue](label V) {
 	ui.Row().Style(s.Height(s.Fill), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 		ui.Text(label).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	})
+}
+
+// statusActionItem 绘制带下拉箭头的状态栏项，主题配色与标签栏统一。
+func statusActionItem(label func() string, hasAccent, isSelected func() bool, onClick func()) ui.Element {
+	return ui.Row().Label(label).OnClick(onClick).Style(
+		s.Height(s.Fill), s.Align(s.Center), s.Gap(3), s.Padding(0, 8), s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			text, hover := s.Palette.TextMuted, s.Palette.Text
+			background, hoverBackground := s.Transparent, s.Palette.SurfaceHover
+			if isSelected() {
+				text = s.Palette.Text
+				background, hoverBackground = s.Palette.Background, s.Palette.Background
+			}
+			if hasAccent() {
+				text, hover = s.Palette.Accent, s.Palette.Accent
+			}
+			return s.Of(s.TextColor(text), s.Background(background),
+				s.Hover(s.Background(hoverBackground), s.TextColor(hover)))
+		}),
+	).Children(func() {
+		ui.Text(label).Style(s.FontSize(11))
+		ui.Icon(iconChevronDown).Style(s.Width(10), s.Height(10))
 	})
 }

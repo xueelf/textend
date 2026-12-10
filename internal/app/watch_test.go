@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/xueelf/textend/internal/document"
 )
 
@@ -207,5 +208,99 @@ func TestDiskConflictWaitsForFocusedActiveTab(t *testing.T) {
 				t.Fatalf("after focus: prompts=%d, dirty=%v, text=%q; want %d prompt(s) and %q", dialogs.diskChangePrompts, doc.IsDirty(), doc.Editor.Buffer.String(), test.wantPromptCount, test.latestText)
 			}
 		})
+	}
+}
+
+func TestReadAccessLossKeepsDraftAndCanSaveAs(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	hub := newFakeWatcherHub()
+	a.watchFile = hub.watch
+	isWindowFocused := true
+	a.windowHasFocus = func() bool { return isWindowFocused }
+	path := filepath.Join(t.TempDir(), "permission.txt")
+	if err := os.WriteFile(path, []byte("baseline\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.documents.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalPath := doc.Path
+	buffer := doc.Editor.Buffer
+	buffer.Set("open draft\n")
+	a.watchDocument(doc)
+	background, err := a.documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 权限错误由文件监听器提交，但打开在后台的标签不抢焦点。
+	denyOriginalRead := func(path string) ([]byte, error) {
+		if path == originalPath {
+			return nil, os.ErrPermission
+		}
+		return os.ReadFile(path)
+	}
+	a.readFile = denyOriginalRead
+	hub.notify(t, originalPath)
+	if !doc.Editor.ReadOnly || doc.Missing || a.documents.Active() != background || len(dialogs.fileReadPrompts) != 0 {
+		t.Fatal("background document should lock without becoming active or prompting")
+	}
+	isWindowFocused = false
+	a.documents.Activate(doc)
+	hub.notify(t, originalPath)
+	if len(dialogs.fileReadPrompts) != 0 {
+		t.Fatal("active document in an unfocused window should not prompt")
+	}
+	isWindowFocused = true
+	a.checkActiveFile()
+	hub.notify(t, originalPath)
+	if len(dialogs.fileReadPrompts) != 1 || doc.Editor.Buffer != buffer || !doc.IsDirty() || !buffer.CanUndo() {
+		t.Fatal("keeping the read-only tab open should preserve its dirty buffer and undo history, with one prompt")
+	}
+
+	tester := ui.NewTester(a.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Frame()
+	tester.Type("blocked input")
+	a.applyLineEnding(doc, "\r\n")
+	if text := document.BufferText(buffer); text != "open draft\n" {
+		t.Fatalf("read-only buffer was changed: %q", text)
+	}
+	if err := a.saveActive(nil); err != nil || dialogs.saveDefaultPath != "" {
+		t.Fatalf("plain Save on a locked tab should have no effect: %v", err)
+	}
+	if data, err := os.ReadFile(originalPath); err != nil || string(data) != "baseline\n" {
+		t.Fatalf("original file = (%q, %v), want baseline", data, err)
+	}
+
+	// 权限恢复但磁盘内容相同时，不替换缓冲区或打断撤销历史。
+	a.readFile = os.ReadFile
+	hub.notify(t, originalPath)
+	if doc.Editor.ReadOnly || doc.HasPendingFileReadWarning || doc.Editor.Buffer != buffer || !buffer.CanUndo() || !doc.IsDirty() || dialogs.diskChangePrompts != 0 {
+		t.Fatal("rereading the same baseline should unlock without resynchronizing the draft")
+	}
+
+	// 窗口重新聚焦时权限已经恢复，不补弹过期提示。
+	isWindowFocused = false
+	a.readFile = denyOriginalRead
+	hub.notify(t, originalPath)
+	a.readFile = os.ReadFile
+	isWindowFocused = true
+	a.checkActiveFile()
+	if doc.Editor.ReadOnly || len(dialogs.fileReadPrompts) != 1 || doc.Editor.Buffer != buffer || !doc.IsDirty() {
+		t.Fatal("permission restored before focus should unlock silently and preserve the draft")
+	}
+
+	// 下一次读取失败可通过原生提示走另存；副本成功后同一标签恢复可编辑。
+	a.readFile = denyOriginalRead
+	dialogs.fileReadChoice = fileReadSaveAs
+	dialogs.savePath = filepath.Join(t.TempDir(), "copy.txt")
+	hub.notify(t, originalPath)
+	if doc.Editor.ReadOnly || doc.IsDirty() || doc.DisplayName != "copy.txt" || a.documents.Active() != doc || hub.unwatched[originalPath] != 1 {
+		t.Fatal("saving a copy should unlock the same tab and switch its watcher")
+	}
+	if data, err := os.ReadFile(doc.Path); err != nil || string(data) != "open draft\n" {
+		t.Fatalf("saved copy = (%q, %v), want open draft", data, err)
 	}
 }

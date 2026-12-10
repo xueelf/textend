@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/xueelf/textend/internal/document"
 	"github.com/xueelf/textend/internal/session"
 )
@@ -144,5 +145,51 @@ func TestReadOnlyTabSaveMenu(t *testing.T) {
 	doc.Stamp = document.NewFileStamp(nil, "", false)
 	if item := a.menu().ItemByID(saveAsMenuLabel); item == nil || !item.IsEnabled() {
 		t.Fatal("Save As should be enabled on a read-only tab with cached contents")
+	}
+}
+
+// TestSidebarKeepsEditorFocused 验证侧栏空白区、活动标签和新建按钮都保留编辑器焦点。
+func TestSidebarKeepsEditorFocused(t *testing.T) {
+	application, _ := newTestApp(t)
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Frame()
+	editor := application.documents.Active().Editor
+	if !editor.Focused() {
+		t.Fatal("editor should be focused initially")
+	}
+	tester.ClickAt(ui.Point{X: 40, Y: 300})
+	if !editor.Focused() {
+		t.Error("clicking empty sidebar area lost editor focus")
+	}
+	for _, label := range []string{"Untitled", "New Tab"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if !editor.Focused() {
+			t.Errorf("clicking %q lost editor focus", label)
+		}
+	}
+}
+
+// TestClickingOtherAreasKeepsEditorFocused 分别从聚焦状态点击静态状态项，避免一次失焦影响后续判断。
+func TestClickingOtherAreasKeepsEditorFocused(t *testing.T) {
+	for _, label := range []string{"Plain Text", "Spaces: 2"} {
+		t.Run(label, func(t *testing.T) {
+			application, _ := newTestApp(t)
+			tester := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(tester.Close)
+			tester.Frame()
+			editor := application.documents.Active().Editor
+			if !editor.Focused() {
+				t.Fatal("editor should be focused initially")
+			}
+			if err := tester.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			if !editor.Focused() {
+				t.Errorf("clicking %q lost editor focus", label)
+			}
+		})
 	}
 }

@@ -21,6 +21,16 @@ import (
 // defaultTabSize 是编辑器的缩进列数，与状态栏的 Spaces 显示一致。
 const defaultTabSize = 2
 
+// overlayKind 表示当前打开的窗口级浮层。
+type overlayKind uint8
+
+const (
+	overlayNone overlayKind = iota
+	overlayPalette
+	overlayEOL
+	overlayEncoding
+)
+
 // App 持有窗口所需的服务、主题和界面状态。
 type App struct {
 	documents *document.Service
@@ -35,6 +45,7 @@ type App struct {
 
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
+	overlaySignal    *ui.Signal[overlayKind]
 
 	watchMu          sync.Mutex
 	watchers         map[*document.Document]watchEntry
@@ -53,6 +64,7 @@ func New() *App {
 		theme:            theme.ByID(theme.DefaultID),
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
+		overlaySignal:    ui.NewSignal(overlayNone),
 		watchers:         make(map[*document.Document]watchEntry),
 		directoryWatches: make(map[string]*directoryWatch),
 		readFile:         os.ReadFile,

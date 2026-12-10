@@ -52,6 +52,9 @@ func (a *App) mainColumn() {
 func (a *App) mountEditor(state *editor.State) {
 	view := editor.View(state).Style(style.Width(style.Fill), style.Height(style.Fill))
 	ui.Watch(func() uint64 {
+		if a.overlaySignal.Get() != overlayNone {
+			return 0
+		}
 		return a.focusRevision.Get()
 	}, func(request, _ uint64) {
 		if request != 0 && !view.FocusWithin() {
@@ -88,7 +91,9 @@ func (a *App) handleKeys() {
 			continue
 		}
 		ui.Shortcut(item.modifiers, item.key, func() {
-			_ = item.run(nil)
+			if a.overlaySignal.Peek() == overlayNone {
+				_ = item.run(nil)
+			}
 		})
 	}
 }

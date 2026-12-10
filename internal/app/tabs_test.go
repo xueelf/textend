@@ -111,6 +111,87 @@ func TestCloseTabsBelowWithCancel(t *testing.T) {
 	}
 }
 
+func TestClosingBackgroundDirtyTabRestoresActiveTab(t *testing.T) {
+	const originalText, draftText = "original", "unsaved draft"
+	for _, testCase := range []struct {
+		name     string
+		choice   closeChoice
+		wantDisk string
+	}{
+		{"Don't Save", closeDontSave, originalText},
+		{"Save", closeSave, draftText},
+		{"Cancel", closeCancel, originalText},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			directory := t.TempDir()
+			for _, name := range []string{"first.txt", "second.txt", "third.txt"} {
+				path := filepath.Join(directory, name)
+				if err := os.WriteFile(path, []byte(originalText), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := application.documents.Open(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			documents := application.documents.Documents()
+			original, background := documents[0], documents[1]
+			background.Editor.Buffer.Set(draftText)
+			dialogs.closeChoices = []closeChoice{testCase.choice}
+			dialogs.beforeClose = func(name string) {
+				if name != background.DisplayName || application.documents.Active() != background {
+					t.Errorf("close prompt for %q should activate %q", name, background.DisplayName)
+				}
+			}
+
+			tester := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(tester.Close)
+			if err := tester.Click(original.DisplayName); err != nil {
+				t.Fatal(err)
+			}
+			if application.documents.Active() != original {
+				t.Fatalf("expected %q to be active before Close", original.DisplayName)
+			}
+			neighbor := documents[2]
+			application.documents.OnDidChange(func() {
+				if application.documents.Active() == neighbor {
+					t.Errorf("closing the background tab activated neighbor %q", neighbor.DisplayName)
+				}
+			})
+			if err := tester.RightClick(background.DisplayName); err != nil {
+				t.Fatal(err)
+			}
+			if err := tester.ChooseMenuItem("Close"); err != nil {
+				t.Fatal(err)
+			}
+			if len(dialogs.closeChoices) != 0 {
+				t.Fatal("closing the dirty tab should prompt")
+			}
+			wantActive := original
+			isCanceled := testCase.choice == closeCancel
+			if isCanceled {
+				wantActive = background
+				if background.Editor.Buffer.String() != draftText || !background.IsDirty() {
+					t.Error("Cancel should preserve unsaved edits")
+				}
+			}
+			if application.documents.Contains(background) != isCanceled {
+				t.Errorf("background tab should remain open only after Cancel")
+			}
+			active := application.documents.Active()
+			if active == nil {
+				t.Fatalf("no active tab after Close, want %q", wantActive.DisplayName)
+			}
+			if active != wantActive {
+				t.Errorf("active tab after Close = %q, want %q", active.DisplayName, wantActive.DisplayName)
+			}
+			if data, err := os.ReadFile(background.Path); err != nil || string(data) != testCase.wantDisk {
+				t.Errorf("disk after Close = (%q, %v), want %q", data, err, testCase.wantDisk)
+			}
+		})
+	}
+}
+
 func TestClosingTabsPreservesEditorScroll(t *testing.T) {
 	for _, testCase := range []struct {
 		name            string

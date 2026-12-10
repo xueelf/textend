@@ -9,6 +9,15 @@ import (
 	"github.com/xueelf/textend/internal/document"
 )
 
+// watchFunc 订阅一个路径的文件变更。
+type watchFunc func(path string, onChange func()) (stop func(), err error)
+
+// watchEntry 记录一个打开文档的关联监听路径及其释放函数。
+type watchEntry struct {
+	path string
+	stop func()
+}
+
 // diskVersion 是一次磁盘读取取得的正文和对应指纹。
 type diskVersion struct {
 	text  string
@@ -26,6 +35,86 @@ const (
 
 // errNotRegularFile 表示旧路径仍存在，但指向的已不是普通文件。
 var errNotRegularFile = errors.New("not a regular file")
+
+// watchDocument 监听文档路径。另存为改变路径后，先建立新监听，再释放旧监听。
+func (a *App) watchDocument(doc *document.Document) {
+	if doc == nil || doc.Path == "" {
+		return
+	}
+	path := doc.Path
+
+	a.watchMu.Lock()
+	previous := a.watchers[doc]
+	if previous.path == path {
+		a.watchMu.Unlock()
+		return
+	}
+	delete(a.watchers, doc)
+	watchFile := a.watchFile
+	a.watchMu.Unlock()
+
+	if watchFile == nil {
+		watchFile = a.watchNativeFile
+	}
+	stop, err := watchFile(path, func() {
+		a.handleDiskChange(doc, path)
+	})
+	if previous.stop != nil {
+		previous.stop()
+	}
+	if err != nil || stop == nil {
+		return
+	}
+
+	a.watchMu.Lock()
+	if doc.Path != path || !a.documents.Contains(doc) {
+		a.watchMu.Unlock()
+		stop()
+		return
+	}
+	previous = a.watchers[doc]
+	a.watchers[doc] = watchEntry{path: path, stop: stop}
+	a.watchMu.Unlock()
+	if previous.stop != nil {
+		previous.stop()
+	}
+	// MyGo 的初始快照不发送事件，补查读盘到注册监听之间发生的变化。
+	switch info, err := statDiskFile(path); {
+	case err == nil && (doc.Missing || !doc.Stamp.SameTimeAndSize(info)),
+		isDiskFileMissing(err) && !doc.Missing,
+		errors.Is(err, os.ErrPermission) && !doc.Editor.ReadOnly:
+		a.handleDiskChange(doc, path)
+	}
+}
+
+// unwatchDocument 停止指定文档的文件监听。
+func (a *App) unwatchDocument(doc *document.Document) {
+	a.watchMu.Lock()
+	entry, ok := a.watchers[doc]
+	if ok {
+		delete(a.watchers, doc)
+	}
+	a.watchMu.Unlock()
+	if ok && entry.stop != nil {
+		entry.stop()
+	}
+}
+
+// unwatchAllDocuments 停止全部打开文档的文件监听。
+func (a *App) unwatchAllDocuments() {
+	a.watchMu.Lock()
+	entries := make([]watchEntry, 0, len(a.watchers))
+	for doc, entry := range a.watchers {
+		entries = append(entries, entry)
+		delete(a.watchers, doc)
+	}
+	a.watchMu.Unlock()
+	for _, entry := range entries {
+		if entry.stop != nil {
+			entry.stop()
+		}
+	}
+}
 
 // statDiskFile 检查标签关联的路径是否仍指向可读取的文件类型。
 func statDiskFile(path string) (os.FileInfo, error) {

@@ -3,6 +3,7 @@ package app
 
 import (
 	"os"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,7 +27,11 @@ type App struct {
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
 
-	readFile func(string) ([]byte, error)
+	watchMu          sync.Mutex
+	watchers         map[*document.Document]watchEntry
+	directoryWatches map[string]*directoryWatch
+	watchFile        watchFunc
+	readFile         func(string) ([]byte, error)
 
 	windowHasFocus   func() bool
 	isFileDialogOpen bool
@@ -39,6 +44,8 @@ func New() *App {
 		theme:            theme.ByID(theme.DefaultID),
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
+		watchers:         make(map[*document.Document]watchEntry),
+		directoryWatches: make(map[string]*directoryWatch),
 		readFile:         os.ReadFile,
 		settings:         settings.New(theme.DefaultID, theme.IDs()),
 	}

@@ -89,6 +89,7 @@ func (a *App) closeTabBatch(win *mygo.Window, targets []*document.Document) erro
 		if err := a.documents.Close(doc, previousActive); err != nil {
 			return a.showError(win, "Could not Close", err)
 		}
+		a.unwatchDocument(doc)
 	}
 	return a.afterTabsClosed()
 }

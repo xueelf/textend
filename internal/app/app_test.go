@@ -76,12 +76,46 @@ func (f *fakeDialogs) Error(_ *mygo.Window, title string, err error) error {
 	return nil
 }
 
+type fakeWatcherHub struct {
+	callbacks map[string]func()
+	unwatched map[string]int
+}
+
+// newFakeWatcherHub 创建可手动投递文件事件的测试监听器。
+func newFakeWatcherHub() *fakeWatcherHub {
+	return &fakeWatcherHub{
+		callbacks: make(map[string]func()),
+		unwatched: make(map[string]int),
+	}
+}
+
+// watch 记录路径回调，并返回用于核对取消订阅次数的函数。
+func (h *fakeWatcherHub) watch(path string, onChange func()) (func(), error) {
+	h.callbacks[path] = onChange
+	return func() {
+		h.unwatched[path]++
+		delete(h.callbacks, path)
+	}, nil
+}
+
+// notify 向指定路径投递一次文件变化事件，未注册监听时使测试失败。
+func (h *fakeWatcherHub) notify(t *testing.T, path string) {
+	t.Helper()
+	callback := h.callbacks[path]
+	if callback == nil {
+		t.Fatalf("no active watcher for %q", path)
+	}
+	callback()
+}
+
 // newTestApp 使用临时目录和模拟对话框创建测试应用。
 func newTestApp(t *testing.T) (*App, *fakeDialogs) {
 	t.Helper()
 	a := New()
 	dialogs := &fakeDialogs{}
 	a.dialogs = dialogs
+	a.watchFile = newFakeWatcherHub().watch
+	t.Cleanup(a.unwatchAllDocuments)
 	a.settings.SetPath(filepath.Join(t.TempDir(), "settings.json"))
 	a.prepareStartup()
 	return a, dialogs

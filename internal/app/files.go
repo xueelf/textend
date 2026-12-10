@@ -28,9 +28,11 @@ func (a *App) openFile(win *mygo.Window) error {
 
 // openDocument 打开或聚焦一个路径，并统一注册文件监听。
 func (a *App) openDocument(win *mygo.Window, path, errorTitle string) error {
-	if _, err := a.documents.Open(path); err != nil {
+	doc, err := a.documents.Open(path)
+	if err != nil {
 		return a.showError(win, errorTitle, err)
 	}
+	a.watchDocument(doc)
 	return nil
 }
 
@@ -83,6 +85,7 @@ func (a *App) saveDocument(win *mygo.Window, doc *document.Document, encodingID 
 		return a.finishSave(win, doc, title, a.documents.SaveWithEncoding(doc, encodingID))
 	}
 	if result == diskCheckSynced {
+		a.watchDocument(doc)
 		return true, nil
 	}
 	return a.finishSave(win, doc, title, a.documents.Save(doc))
@@ -130,6 +133,7 @@ func (a *App) finishSave(win *mygo.Window, doc *document.Document, title string,
 	if err != nil {
 		return false, a.showError(win, title, err)
 	}
+	a.watchDocument(doc)
 	a.onDocumentSynced(doc)
 	return true, nil
 }

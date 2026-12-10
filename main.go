@@ -4,6 +4,7 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -26,9 +27,9 @@ func newApp() *app {
 }
 
 // view 让编辑器占满窗口并在启动时获得焦点。
-func (a *app) view(c *ui.Context) {
-	ui.Column(c).Fill().Children(func() {
-		editor.View(c, &a.editor).Grow(1).FillWidth().AutoFocus()
+func (a *app) view() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		editor.View(&a.editor).Style(style.Grow(1), style.Width(style.Fill)).AutoFocus()
 	})
 }
 

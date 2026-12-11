@@ -173,6 +173,45 @@ func TestPaletteLineEndingRefreshesTab(t *testing.T) {
 	}
 }
 
+// TestPaletteEncodingCommandsFindAliases 验证编码别名可以用于重开和保存。
+func TestPaletteEncodingCommandsFindAliases(t *testing.T) {
+	for _, command := range []string{"reopen-encoding", "save-encoding"} {
+		t.Run(command, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			doc := application.documents.Active()
+			doc.Editor.Buffer.Set("中文")
+			dialogs.savePath = filepath.Join(t.TempDir(), "notes.txt")
+
+			tester := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(tester.Close)
+			tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+			tester.Type(command + " CP936")
+			if !tester.HasExactText("GBK") {
+				t.Fatal("CP936 should show the GBK encoding")
+			}
+			tester.Key(0, ui.KeyEnter)
+			if doc.Encoding != "GBK" || application.overlaySignal.Peek() != overlayNone {
+				t.Fatalf("after Enter: encoding = %q, overlay = %v", doc.Encoding, application.overlaySignal.Peek())
+			}
+			if command == "save-encoding" {
+				data, err := os.ReadFile(dialogs.savePath)
+				if err != nil || string(data) != "\xd6\xd0\xce\xc4" {
+					t.Fatalf("saved GBK bytes = (%x, %v)", data, err)
+				}
+			}
+		})
+	}
+}
+
+// TestEncodingPalettePrefersDisplayNameMatches 验证编码名称匹配优先于别名匹配。
+func TestEncodingPalettePrefersDisplayNameMatches(t *testing.T) {
+	application, _ := newTestApp(t)
+	items := application.resolvePalette("save-encoding indows", application.paletteContext()).Items
+	if len(items) == 0 || items[0].Label != "Windows-1250" {
+		t.Fatal("display-name matches should appear before the windows-936 alias")
+	}
+}
+
 func TestEOLAndEncodingPickers(t *testing.T) {
 	a, _ := newTestApp(t)
 	file := filepath.Join(t.TempDir(), "sample.txt")

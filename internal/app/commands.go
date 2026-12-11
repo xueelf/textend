@@ -20,12 +20,13 @@ type commandSpec struct {
 	Run       func(*mygo.Window) error
 }
 
-// paletteCell 是补全栏中的一个纯 Label 候选项。
+// paletteCell 是补全栏中的候选项。Matches 补充显示名称之外的匹配。
 type paletteCell struct {
 	Label    string
 	Doc      string
 	IsActive bool
 	HasArgs  bool
+	Matches  func(string) bool
 	Preview  func()
 	Run      func(*mygo.Window) error
 }
@@ -106,6 +107,7 @@ func (a *App) encodingPaletteItems(current string, isSave bool) []paletteCell {
 		items = append(items, paletteCell{
 			Label:    encoding.ID,
 			IsActive: encoding.ID == current,
+			Matches:  encoding.Matches,
 			Run: func(win *mygo.Window) error {
 				return a.applyDocumentEncoding(win, isSave, encoding.ID)
 			},
@@ -272,12 +274,12 @@ func (a *App) resolvePalette(query string, state paletteContext) paletteResoluti
 	return paletteResolution{Items: matchPaletteCells(cells, filter), Filter: filter}
 }
 
-// matchPaletteCells 保留两类匹配各自的原始顺序。
+// matchPaletteCells 依次列出名称前缀、名称子串和其它匹配，每组保留原始顺序。
 func matchPaletteCells(cells []paletteCell, filter string) []paletteCell {
 	if filter == "" {
 		return cells
 	}
-	var prefixes, substrings []paletteCell
+	var prefixes, substrings, additionalMatches []paletteCell
 	for _, cell := range cells {
 		label := strings.ToLower(cell.Label)
 		switch {
@@ -285,9 +287,11 @@ func matchPaletteCells(cells []paletteCell, filter string) []paletteCell {
 			prefixes = append(prefixes, cell)
 		case strings.Contains(label, filter):
 			substrings = append(substrings, cell)
+		case cell.Matches != nil && cell.Matches(filter):
+			additionalMatches = append(additionalMatches, cell)
 		}
 	}
-	return append(prefixes, substrings...)
+	return append(append(prefixes, substrings...), additionalMatches...)
 }
 
 // runEditorCommand 在当前活动编辑器上执行内置命令（如 Find / FindReplace）。

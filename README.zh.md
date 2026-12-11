@@ -47,6 +47,8 @@ open /Applications/Textend.app
 go tool mygo dev
 ```
 
+运行 `bun scripts/build.ts` 为当前平台打包，生成的文件位于 `build/<os>-<arch>/`。
+
 ## 待办
 
 - [x] 标签栏

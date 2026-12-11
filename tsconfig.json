@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "types": ["bun"],
+    "module": "preserve",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": ["scripts"]
+}

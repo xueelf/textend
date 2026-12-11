@@ -47,6 +47,8 @@ With Go 1.27.4 or later, run the following command from the repository root to s
 go tool mygo dev
 ```
 
+Run `bun scripts/build.ts` to build a package for your current platform. Packages are written to `build/<os>-<arch>/`.
+
 ## Roadmap
 
 - [x] Tab bar

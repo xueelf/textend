@@ -2,4 +2,5 @@
 /.mygo/
 /build/
 /design/
+/node_modules/
 mygo_windows_*.syso

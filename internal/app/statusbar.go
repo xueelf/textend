@@ -15,8 +15,11 @@ var iconChevronDown = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000
 
 // statusBar 绘制 30px 的核心状态区。
 func (a *App) statusBar() {
-	// MyGo beta.10 的命中检测会跳过静态项，点击 Spaces 或 Plain Text 时 KeepFocus 无法保焦。
+	// MyGo v0.11.1 点击静态项时会保留焦点。#2899 在 1.0 恢复了 KeepFocus，
+	// 但 beta.10 和 beta.11 的命中检测仍跳过静态区域。点击 Spaces 或 Plain Text 时，
+	// KeepFocus 检查找不到状态栏，编辑器随即失焦。
 	// 上游修复后，确认 TestClickingOtherAreasKeepsEditorFocused 通过，再移除此注释。
+	// https://github.com/egoist/mygo/pull/2899
 	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/input.go#L303-L310
 	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/input.go#L905-L922
 	ui.Row().KeepFocus().Style(

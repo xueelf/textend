@@ -1,4 +1,5 @@
 .DS_Store
 /.mygo/
 /build/
+/design/
 mygo_windows_*.syso

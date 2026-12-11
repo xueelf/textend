@@ -713,6 +713,45 @@ func TestSessionRestoresLockedContents(t *testing.T) {
 	}
 }
 
+// TestWindowCloseCancelsThemePreview 验证成功关窗后复用 Esc 的清理，取消关窗时保留预览。
+func TestWindowCloseCancelsThemePreview(t *testing.T) {
+	for _, hotExit := range []string{"onExit", "onExitAndWindowClose"} {
+		t.Run(hotExit, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			config := []byte(`{"theme":"ayu-mirage","files":{"hotExit":"` + hotExit + `"}}`)
+			if err := os.WriteFile(application.settings.FilePath(), config, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.settings.Load(); err != nil {
+				t.Fatal(err)
+			}
+			application.documents.Active().Editor.Buffer.Set("draft")
+			application.openPalette()
+			application.applyThemeVariant("ayu-dark")
+
+			if hotExit == "onExit" {
+				dialogs.closeChoices = []closeChoice{closeCancel}
+				event := &mygo.CloseEvent{}
+				application.onWindowClose(event, false)
+				if !event.DefaultPrevented() || application.theme.ID != "ayu-dark" || application.overlaySignal.Peek() != overlayPalette {
+					t.Fatal("canceling window close should keep the theme preview and palette")
+				}
+				dialogs.closeChoices = []closeChoice{closeDontSave}
+			}
+
+			event := &mygo.CloseEvent{}
+			application.onWindowClose(event, false)
+			if event.DefaultPrevented() {
+				t.Fatal("window close was unexpectedly prevented")
+			}
+			application.onWindowClosed()
+			if theme, overlay := application.theme.ID, application.overlaySignal.Peek(); theme != "ayu-mirage" || overlay != overlayNone {
+				t.Errorf("after window close: theme = %q, overlay = %v, want ayu-mirage and no overlay", theme, overlay)
+			}
+		})
+	}
+}
+
 func TestWindowCloseHotExitPolicy(t *testing.T) {
 	for _, test := range []struct {
 		name        string

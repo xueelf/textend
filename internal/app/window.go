@@ -50,6 +50,7 @@ func (a *App) onWindowClosed() {
 	if a.isQuitting {
 		return
 	}
+	a.closeOverlay()
 	a.isSessionHandled = false
 	if a.canHotExitOnWindowClose() && a.documents.Count() > 0 {
 		return

@@ -48,7 +48,7 @@ type App struct {
 	overlaySignal    *ui.Signal[overlayKind]
 
 	watchMu          sync.Mutex
-	watchers         map[*document.Document]watchEntry
+	watchers         map[*document.Document]*watchEntry
 	directoryWatches map[string]*directoryWatch
 	watchFile        watchFunc
 	readFile         func(string) ([]byte, error)
@@ -65,7 +65,7 @@ func New() *App {
 		documentRevision: ui.NewSignal(uint64(0)),
 		focusRevision:    ui.NewSignal(uint64(1)),
 		overlaySignal:    ui.NewSignal(overlayNone),
-		watchers:         make(map[*document.Document]watchEntry),
+		watchers:         make(map[*document.Document]*watchEntry),
 		directoryWatches: make(map[string]*directoryWatch),
 		readFile:         os.ReadFile,
 		settings:         settings.New(theme.DefaultID, theme.IDs()),

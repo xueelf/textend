@@ -8,6 +8,40 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// TestRootWatchLossReregistersDocument 验证恢复订阅后仍接收原路径的变化。
+func TestRootWatchLossReregistersDocument(t *testing.T) {
+	application, _ := newTestApp(t)
+	hub := newFakeWatcherHub()
+	application.watchFile = hub.watch
+	directory := t.TempDir()
+	filePath := filepath.Join(directory, "notes.txt")
+	if err := os.WriteFile(filePath, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := application.openDocument(nil, filePath, "Could not Open"); err != nil {
+		t.Fatal(err)
+	}
+	doc := application.documents.Active()
+	previous := application.watchers[doc]
+	watch := &directoryWatch{subscriptions: map[*watchEntry]struct{}{previous: {}}}
+	directory = filepath.Dir(doc.Path)
+	application.directoryWatches[directory] = watch
+	if err := os.Remove(doc.Path); err != nil {
+		t.Fatal(err)
+	}
+	application.endDirectoryWatch(directory, watch, filepath.Dir(directory), nil)
+	if current := application.watchers[doc]; !doc.Missing || current == nil || current == previous {
+		t.Fatal("the missing document should retain a new subscription for its original path")
+	}
+	if err := os.WriteFile(doc.Path, []byte("restored and edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hub.notify(t, doc.Path)
+	if doc.Missing || doc.Editor.Buffer.String() != "restored and edited" {
+		t.Fatal("the new subscription should reload the restored file")
+	}
+}
+
 func TestExternalMoveKeepsOriginalPath(t *testing.T) {
 	for _, test := range []struct {
 		name        string

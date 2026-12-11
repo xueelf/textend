@@ -14,8 +14,9 @@ type watchFunc func(path string, onChange func()) (stop func(), err error)
 
 // watchEntry 记录一个打开文档的关联监听路径及其释放函数。
 type watchEntry struct {
-	path string
-	stop func()
+	document *document.Document
+	path     string
+	stop     func()
 }
 
 // diskVersion 是一次磁盘读取取得的正文和对应指纹。
@@ -38,6 +39,11 @@ var errNotRegularFile = errors.New("not a regular file")
 
 // watchDocument 监听文档路径。另存为改变路径后，先建立新监听，再释放旧监听。
 func (a *App) watchDocument(doc *document.Document) {
+	a.registerDocumentWatch(doc, "")
+}
+
+// registerDocumentWatch 从指定祖先重新监听时，还会用正文补查重新注册前的改动。
+func (a *App) registerDocumentWatch(doc *document.Document, watchRoot string) {
 	if doc == nil || doc.Path == "" {
 		return
 	}
@@ -45,7 +51,7 @@ func (a *App) watchDocument(doc *document.Document) {
 
 	a.watchMu.Lock()
 	previous := a.watchers[doc]
-	if previous.path == path {
+	if previous != nil && previous.path == path {
 		a.watchMu.Unlock()
 		return
 	}
@@ -53,13 +59,18 @@ func (a *App) watchDocument(doc *document.Document) {
 	watchFile := a.watchFile
 	a.watchMu.Unlock()
 
-	if watchFile == nil {
-		watchFile = a.watchNativeFile
+	if watchRoot != "" {
+		defer a.handleDiskChange(doc, path)
 	}
-	stop, err := watchFile(path, func() {
-		a.handleDiskChange(doc, path)
-	})
-	if previous.stop != nil {
+	entry := &watchEntry{document: doc, path: path}
+	var stop func()
+	var err error
+	if watchFile == nil {
+		stop, err = a.watchNativeFile(entry, watchRoot)
+	} else {
+		stop, err = watchFile(path, func() { a.handleDiskChange(doc, path) })
+	}
+	if previous != nil {
 		previous.stop()
 	}
 	if err != nil || stop == nil {
@@ -73,10 +84,14 @@ func (a *App) watchDocument(doc *document.Document) {
 		return
 	}
 	previous = a.watchers[doc]
-	a.watchers[doc] = watchEntry{path: path, stop: stop}
+	entry.stop = stop
+	a.watchers[doc] = entry
 	a.watchMu.Unlock()
-	if previous.stop != nil {
+	if previous != nil {
 		previous.stop()
+	}
+	if watchRoot != "" {
+		return
 	}
 	// MyGo 的初始快照不发送事件，补查读盘到注册监听之间发生的变化。
 	switch info, err := statDiskFile(path); {
@@ -95,7 +110,7 @@ func (a *App) unwatchDocument(doc *document.Document) {
 		delete(a.watchers, doc)
 	}
 	a.watchMu.Unlock()
-	if ok && entry.stop != nil {
+	if ok {
 		entry.stop()
 	}
 }
@@ -103,16 +118,14 @@ func (a *App) unwatchDocument(doc *document.Document) {
 // unwatchAllDocuments 停止全部打开文档的文件监听。
 func (a *App) unwatchAllDocuments() {
 	a.watchMu.Lock()
-	entries := make([]watchEntry, 0, len(a.watchers))
+	entries := make([]*watchEntry, 0, len(a.watchers))
 	for doc, entry := range a.watchers {
 		entries = append(entries, entry)
 		delete(a.watchers, doc)
 	}
 	a.watchMu.Unlock()
 	for _, entry := range entries {
-		if entry.stop != nil {
-			entry.stop()
-		}
+		entry.stop()
 	}
 }
 

@@ -2,5 +2,10 @@
   "name": "Textend",
   "identifier": "dev.textend.app",
   "version": "0.1.0",
-  "out": "build"
+  "license": "MIT",
+  "out": "build",
+  "resources": ["LICENSE"],
+  "linux": {
+    "webview": false
+  }
 }

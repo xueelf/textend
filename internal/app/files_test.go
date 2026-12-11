@@ -6,7 +6,264 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
+
+func TestOpeningCaseAliasReusesExistingTab(t *testing.T) {
+	for _, operation := range []string{"Open", "Save As"} {
+		t.Run(operation, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			directory := t.TempDir()
+			path, alias := filepath.Join(directory, "Notes.txt"), filepath.Join(directory, "notes.txt")
+			const diskText = "original file"
+			if err := os.WriteFile(path, []byte(diskText), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			aliasInfo, err := os.Stat(alias)
+			if errors.Is(err, os.ErrNotExist) {
+				t.Skip("temporary volume uses case-sensitive file names")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !os.SameFile(info, aliasInfo) {
+				t.Fatal("case alias must refer to the same file")
+			}
+
+			tester := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(tester.Close)
+			dialogs.openPath = path
+			tester.Key(ui.Cmd, ui.KeyO)
+			opened := application.documents.Active()
+			if opened == nil || opened.Editor.Buffer.String() != diskText {
+				t.Fatal("Cmd+O did not open the original file")
+			}
+			tester.Type("local edit ")
+			openText := opened.Editor.Buffer.String()
+			if !opened.IsDirty() {
+				t.Fatal("the opened tab should have an unsaved edit")
+			}
+			tester.Key(ui.Cmd, ui.KeyT)
+			untitled := application.documents.Active()
+			if untitled == opened || !untitled.IsBlankUntitled() {
+				t.Fatal("Cmd+T did not activate a separate Untitled tab")
+			}
+
+			switch operation {
+			case "Open":
+				dialogs.openPath = alias
+				tester.Key(ui.Cmd, ui.KeyO)
+			case "Save As":
+				const draft = "unsaved replacement"
+				tester.Type(draft)
+				dialogs.savePath = alias
+				tester.Key(ui.Cmd|ui.Shift, ui.KeyS)
+				if untitled.Path != "" || !untitled.IsDirty() || untitled.Editor.Buffer.String() != draft {
+					t.Error("Save As to an open file should keep the Untitled draft unsaved")
+				}
+			}
+			if application.documents.Active() != opened || len(application.documents.Documents()) != 2 {
+				t.Errorf("%s of a case alias should focus the existing tab without opening another one", operation)
+			}
+			if opened.Editor.Buffer.String() != openText || !opened.IsDirty() || len(dialogs.errors) != 0 || dialogs.diskChangePrompts != 0 {
+				t.Errorf("the existing draft should remain intact without dialogs, errors = %v", dialogs.errors)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != diskText {
+				t.Errorf("original file = (%q, %v), want %q", data, err, diskText)
+			}
+		})
+	}
+}
+
+func TestSaveAsCanReplaceLockedOriginal(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		isRecovered bool
+	}{
+		{name: "read access still denied"},
+		{name: "read access returned before replacement", isRecovered: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a, dialogs := newTestApp(t)
+			hub := newFakeWatcherHub()
+			a.watchFile = hub.watch
+			directory := t.TempDir()
+			path := filepath.Join(directory, "permission.txt")
+			if err := os.WriteFile(path, []byte("baseline\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			wantMode := os.FileMode(0o600)
+			if !test.isRecovered {
+				referencePath := filepath.Join(directory, "reference.txt")
+				if err := os.WriteFile(referencePath, nil, 0o666); err != nil {
+					t.Fatal(err)
+				}
+				info, err := os.Stat(referencePath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantMode = info.Mode().Perm()
+			}
+			doc, err := a.documents.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalPath := doc.Path
+			buffer := doc.Editor.Buffer
+			buffer.Set("open draft\n")
+			a.watchDocument(doc)
+			removeReadPermission(t, path)
+			hub.notify(t, originalPath)
+			if !doc.Editor.ReadOnly {
+				t.Fatal("fixture did not become read-only")
+			}
+			if test.isRecovered {
+				dialogs.beforeSave = func() {
+					if err := os.Chmod(path, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// 模拟用户在系统另存窗口确认替换原文件。
+			dialogs.fileReadChoice = fileReadSaveAs
+			dialogs.savePath = originalPath
+			a.windowHasFocus = func() bool { return true }
+			if saved, err := a.showFileAccessWarning(nil, doc); !saved || err != nil {
+				t.Fatalf("Save As to original path = (%v, %v), want (true, nil)", saved, err)
+			}
+			if doc.Editor.ReadOnly || doc.IsDirty() || a.documents.Active() != doc || doc.Path != originalPath || doc.Editor.Buffer != buffer || !buffer.CanUndo() || hub.unwatched[originalPath] != 0 {
+				t.Fatal("replacing the file should unlock the same saved tab and preserve its buffer and watcher")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "open draft\n" {
+				t.Fatalf("replaced file = (%q, %v), want readable draft", data, err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != wantMode {
+				t.Fatalf("replaced file mode: info = %v, err = %v, want %04o", info, err, wantMode)
+			}
+		})
+	}
+}
+
+func TestSaveChecksReadPermissionBeforeWatcher(t *testing.T) {
+	a, _ := newTestApp(t)
+	path := filepath.Join(t.TempDir(), "permission.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := a.documents.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Editor.Buffer.Set("draft")
+	removeReadPermission(t, path)
+	if err := a.saveActive(nil); err != nil || !doc.Editor.ReadOnly || !doc.IsDirty() {
+		t.Fatalf("write attempt should lock the dirty tab before an atomic replacement: %v", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatalf("original file = (%q, %v)", data, err)
+	}
+}
+
+func TestWritePermissionLossLocksTabAndKeepsDraft(t *testing.T) {
+	for _, trigger := range []string{"Save before watcher notification", "tab activation"} {
+		t.Run(trigger, func(t *testing.T) {
+			a, dialogs := newTestApp(t)
+			a.windowHasFocus = func() bool { return true }
+			path := filepath.Join(t.TempDir(), "permission.txt")
+			const original = "original"
+			const draft = "unsaved draft"
+			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := a.documents.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			buffer := doc.Editor.Buffer
+			buffer.Set(draft)
+			if trigger == "tab activation" {
+				if _, err := a.documents.New(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			removeWritePermission(t, path)
+			if trigger == "tab activation" {
+				a.documents.Activate(doc)
+			} else if err := a.saveActive(nil); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != original {
+				t.Fatalf("file after losing write permission = (%q, %v), want %q", data, err, original)
+			}
+			if !doc.Editor.ReadOnly || doc.Missing || doc.Editor.Buffer != buffer || buffer.String() != draft || !doc.IsDirty() || !buffer.CanUndo() {
+				t.Fatal("a tab without write permission must lock and keep the unsaved buffer and history")
+			}
+			a.checkActiveFile()
+			if len(dialogs.fileReadPrompts) != 1 || !dialogs.fileReadPrompts[0] || len(dialogs.errors) != 0 || dialogs.saveDefaultPath != "" {
+				t.Fatalf("expected one permission prompt with available contents, got %v and errors %v", dialogs.fileReadPrompts, dialogs.errors)
+			}
+			if err := os.Chmod(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a.checkActiveFile()
+			if doc.Editor.ReadOnly || doc.Editor.Buffer != buffer || buffer.String() != draft || !doc.IsDirty() || len(dialogs.fileReadPrompts) != 1 {
+				t.Fatal("restoring write permission must unlock the same draft without prompting again")
+			}
+		})
+	}
+}
+
+func TestOpenOrRestoreReadableFileWithoutWritePermission(t *testing.T) {
+	for _, operation := range []string{"open", "restore session"} {
+		t.Run(operation, func(t *testing.T) {
+			a, dialogs := newTestApp(t)
+			path := filepath.Join(t.TempDir(), "permission.txt")
+			const contents = "readable contents"
+			if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if operation == "restore session" {
+				if _, err := a.documents.Open(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := a.saveSession(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			removeWritePermission(t, path)
+			if operation == "open" {
+				a.windowHasFocus = func() bool { return true }
+				if err := a.openDocument(nil, path, "Could not Open"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if ok, err := a.restoreSession(); !ok || err != nil {
+					t.Fatalf("restore session = (%v, %v)", ok, err)
+				}
+				if len(dialogs.fileReadPrompts) != 0 {
+					t.Fatal("restoring the session must defer prompting until window focus")
+				}
+			}
+			doc := a.documents.Active()
+			if doc == nil || !doc.Editor.ReadOnly || doc.Missing || doc.Editor.Buffer.String() != contents || doc.IsDirty() || !doc.CanSaveAs() {
+				t.Fatal("opening a readable file without write permission must keep its disk contents in a clean, read-only tab")
+			}
+			a.windowHasFocus = func() bool { return true }
+			a.checkActiveFile()
+			if len(dialogs.fileReadPrompts) != 1 || !dialogs.fileReadPrompts[0] || len(dialogs.errors) != 0 {
+				t.Fatalf("expected one permission prompt offering Save As, got %v and errors %v", dialogs.fileReadPrompts, dialogs.errors)
+			}
+		})
+	}
+}
 
 func TestSaveWriteFailurePreservesDocument(t *testing.T) {
 	for _, name := range []string{"Save", "Save As"} {
@@ -67,6 +324,52 @@ func TestSaveWriteFailurePreservesDocument(t *testing.T) {
 	}
 }
 
+func TestSaveWithEncodingUsesSaveAsRules(t *testing.T) {
+	t.Run("failed Untitled save keeps the preset", func(t *testing.T) {
+		a, dialogs := newTestApp(t)
+		doc := a.documents.Active()
+		doc.Editor.Buffer.Set("draft")
+		encodingID, hasBOM := doc.Encoding, doc.BOM
+		dialogs.savePath = t.TempDir()
+		if err := a.applyDocumentEncoding(nil, true, "UTF-8 BOM"); err == nil {
+			t.Fatal("saving over a directory should fail")
+		}
+		if doc.Encoding != encodingID || doc.BOM != hasBOM || doc.Path != "" || !doc.IsDirty() || doc.Editor.Buffer.String() != "draft" || len(dialogs.errors) != 1 {
+			t.Fatal("failed save should preserve the Untitled tab and its encoding preset")
+		}
+	})
+	t.Run("deleted file uses the system picker", func(t *testing.T) {
+		a, dialogs := newTestApp(t)
+		directory := t.TempDir()
+		path := filepath.Join(directory, "deleted.txt")
+		if err := os.WriteFile(path, []byte("baseline"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := a.documents.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		originalPath := doc.Path
+		doc.Editor.Buffer.Set("draft")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		dialogs.savePath = filepath.Join(directory, "copy.txt")
+		if err := a.applyDocumentEncoding(nil, true, "UTF-8 BOM"); err != nil {
+			t.Fatal(err)
+		}
+		if dialogs.saveDefaultPath != originalPath || !doc.BOM || doc.IsDirty() || doc.Path == originalPath {
+			t.Fatal("save with encoding should choose a path before writing the deleted file")
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("original path was recreated, stat err = %v", err)
+		}
+		if data, err := os.ReadFile(dialogs.savePath); err != nil || string(data) != "\uFEFFdraft" {
+			t.Fatalf("encoded file = (%q, %v)", data, err)
+		}
+	})
+}
+
 // removeReadPermission 使当前测试进程无法读取，但仍可在原目录创建并重命名文件。
 func removeReadPermission(t *testing.T, path string) {
 	t.Helper()
@@ -96,5 +399,105 @@ func removeWritePermission(t *testing.T, path string) {
 	}
 	if !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("checking write permission: %v", err)
+	}
+}
+
+func TestSaveMissingFilePromptsForLocation(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		skipWatcher     bool
+		makeUnavailable func(*testing.T, string)
+	}{
+		{name: "writable directory"},
+		{name: "before watcher notification", skipWatcher: true},
+		{
+			name: "removed directory",
+			makeUnavailable: func(t *testing.T, directory string) {
+				if err := os.Remove(directory); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "unwritable directory",
+			makeUnavailable: func(t *testing.T, directory string) {
+				if err := os.Chmod(directory, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := os.Chmod(directory, 0o700); err != nil {
+						t.Error(err)
+					}
+				})
+				file, err := os.CreateTemp(directory, "probe-")
+				if err == nil {
+					file.Close()
+					t.Skip("directory permissions do not prevent writes")
+				}
+				if !os.IsPermission(err) {
+					t.Fatalf("checking write permission: %v", err)
+				}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a, dialogs := newTestApp(t)
+			hub := newFakeWatcherHub()
+			a.watchFile = hub.watch
+			const filename = "note.txt"
+			const draft = "unsaved contents"
+			directory := t.TempDir()
+			originalPath := filepath.Join(directory, filename)
+			if err := os.WriteFile(originalPath, []byte("original"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dialogs.openPath = originalPath
+			if err := a.openFile(nil); err != nil {
+				t.Fatal(err)
+			}
+			doc := a.documents.Active()
+			originalPath = doc.Path
+			if err := os.Remove(originalPath); err != nil {
+				t.Fatal(err)
+			}
+			if !test.skipWatcher {
+				hub.notify(t, originalPath)
+			}
+			if test.makeUnavailable != nil {
+				test.makeUnavailable(t, directory)
+			}
+			wasMissing := doc.Missing
+			doc.Editor.Buffer.Set(draft)
+
+			if saved, err := a.saveDocument(nil, doc, ""); saved || err != nil {
+				t.Fatalf("canceling Save As: saved=%v, err=%v", saved, err)
+			}
+			if dialogs.saveDefaultPath != originalPath {
+				t.Fatalf("Save As suggestion = %q, want original path %q", dialogs.saveDefaultPath, originalPath)
+			}
+			if doc.Path != originalPath || doc.Missing != wasMissing || !doc.IsDirty() || doc.Editor.Buffer.String() != draft || a.documents.Active() != doc {
+				t.Fatal("canceling Save As must preserve the open document and its draft")
+			}
+			if _, err := os.Stat(originalPath); !os.IsNotExist(err) {
+				t.Fatalf("after canceling Save As, stat of original path = %v, want missing file", err)
+			}
+
+			dialogs.savePath = originalPath
+			if test.makeUnavailable != nil {
+				dialogs.savePath = filepath.Join(t.TempDir(), filename)
+			}
+			if err := a.saveActive(nil); err != nil {
+				t.Fatal(err)
+			}
+			savedText, err := os.ReadFile(dialogs.savePath)
+			if err != nil || string(savedText) != draft {
+				t.Fatalf("new file = %q, err=%v, want %q", savedText, err, draft)
+			}
+			savedPath, err := filepath.EvalSymlinks(dialogs.savePath)
+			if err != nil || doc.Path != savedPath || a.documents.Active() != doc || len(a.documents.Documents()) != 1 || doc.Missing || doc.IsDirty() || len(dialogs.errors) != 0 {
+				t.Fatalf("after saving: path=%q want %q, resolve error=%v, missing=%v dirty=%v dialog errors=%v",
+					doc.Path, savedPath, err, doc.Missing, doc.IsDirty(), dialogs.errors)
+			}
+		})
 	}
 }

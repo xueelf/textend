@@ -282,13 +282,16 @@ func canonicalPath(path string) (string, error) {
 	return "", fmt.Errorf("document: path %q: %w", path, err)
 }
 
-// readDiskFile 读取磁盘文件的内容与 FileInfo。
+// readDiskFile 只读取普通文件，并返回正文和文件信息。
 func readDiskFile(path string) ([]byte, os.FileInfo, error) {
-	data, err := os.ReadFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := os.Stat(path)
+	if !info.Mode().IsRegular() {
+		return nil, nil, errors.New("not a regular file")
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
 	}

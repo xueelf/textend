@@ -89,21 +89,29 @@ func (a *App) saveActiveAs(win *mygo.Window) error {
 	return err
 }
 
-// saveDocument 在写回原路径前核对磁盘，encodingID 为空时保留当前编码。
+// saveDocument 保存文档，encodingID 为空时保留当前编码。
 func (a *App) saveDocument(win *mygo.Window, doc *document.Document, encodingID string) (bool, error) {
 	if doc.Path == "" || doc.Editor.ReadOnly {
 		return a.saveDocumentAs(win, doc, encodingID)
 	}
+	return a.saveOriginal(win, doc, encodingID, "")
+}
+
+// saveOriginal 核对原路径的磁盘版本。saveAsPath 是已在系统另存窗口确认的目标。
+func (a *App) saveOriginal(win *mygo.Window, doc *document.Document, encodingID, saveAsPath string) (bool, error) {
 	title := "Could not Save"
-	if encodingID != "" {
+	if encodingID != "" && saveAsPath == "" {
 		title = "Could not Save with Encoding"
 	}
 	path := doc.Path
 	version, err := a.readDiskVersion(path, doc.Encoding)
-	if isDiskFileMissing(err) {
+	switch {
+	case saveAsPath != "" && (isDiskFileMissing(err) || errors.Is(err, os.ErrPermission)):
+		// 系统另存窗口已确认目标，沿用缺失文件重建或权限受限文件替换规则。
+		return a.writeSaveAs(win, doc, saveAsPath, encodingID)
+	case isDiskFileMissing(err):
 		return a.saveDocumentAs(win, doc, encodingID)
-	}
-	if errors.Is(err, os.ErrPermission) {
+	case errors.Is(err, os.ErrPermission):
 		err = fmt.Errorf("%w: %w", document.ErrFileAccessDenied, err)
 	}
 	if err != nil {
@@ -114,12 +122,15 @@ func (a *App) saveDocument(win *mygo.Window, doc *document.Document, encodingID 
 		// Keep Changes 先接受新的基线，用户再次保存时才写回草稿。
 		return false, err
 	}
-	if encodingID != "" {
-		return a.finishSave(win, doc, title, a.documents.SaveWithEncoding(doc, encodingID))
-	}
-	if result == diskCheckSynced {
+	if result == diskCheckSynced && encodingID == "" {
 		a.watchDocument(doc)
 		return true, nil
+	}
+	if saveAsPath != "" {
+		return a.writeSaveAs(win, doc, saveAsPath, encodingID)
+	}
+	if encodingID != "" {
+		return a.finishSave(win, doc, title, a.documents.SaveWithEncoding(doc, encodingID))
 	}
 	return a.finishSave(win, doc, title, a.documents.Save(doc))
 }
@@ -144,7 +155,16 @@ func (a *App) saveDocumentAs(win *mygo.Window, doc *document.Document, encodingI
 	if path == "" || !a.documents.Contains(doc) {
 		return false, nil
 	}
+	if a.documents.ByPath(path) == doc {
+		return a.saveOriginal(win, doc, encodingID, path)
+	}
+	return a.writeSaveAs(win, doc, path, encodingID)
+}
+
+// writeSaveAs 写入已确认的目标，或聚焦已打开该目标的标签。
+func (a *App) writeSaveAs(win *mygo.Window, doc *document.Document, path, encodingID string) (bool, error) {
 	var isAlreadyOpen bool
+	var err error
 	if encodingID == "" {
 		_, isAlreadyOpen, err = a.documents.SaveAs(doc, path)
 	} else {

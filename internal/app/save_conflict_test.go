@@ -108,6 +108,54 @@ func TestSaveChecksDiskBeforeWatcherDispatch(t *testing.T) {
 	}
 }
 
+// TestSaveAsChecksDiskAfterChoosingOriginalPath 模拟另存窗口打开期间发生外部写入。
+func TestSaveAsChecksDiskAfterChoosingOriginalPath(t *testing.T) {
+	application, dialogs := newTestApp(t)
+	application.windowHasFocus = func() bool { return true }
+
+	const draft = "local draft"
+	const external = "external change"
+	path := filepath.Join(t.TempDir(), "notes.txt")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertDiskText := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("disk = (%q, %v), want (%q, nil)", got, err, want)
+		}
+	}
+	write("original")
+	if err := application.openDocument(nil, path, "Could not Open"); err != nil {
+		t.Fatal(err)
+	}
+	doc := application.documents.Active()
+	doc.Editor.Buffer.Set(draft)
+	dialogs.savePath = path
+	dialogs.beforeSave = func() { write(external) }
+	dialogs.diskChangeChoices = []diskChangeChoice{diskChangeKeepChanges}
+
+	if isSaved, err := application.saveDocumentAs(nil, doc, ""); isSaved || err != nil {
+		t.Fatalf("first Save As = (%v, %v), want (false, nil)", isSaved, err)
+	}
+	assertDiskText(external)
+	if dialogs.diskChangePrompts != 1 || doc.Editor.Buffer.String() != draft || !doc.IsDirty() {
+		t.Fatal("Keep Changes should accept the disk baseline and preserve the dirty draft")
+	}
+
+	dialogs.beforeSave = nil
+	if isSaved, err := application.saveDocumentAs(nil, doc, ""); !isSaved || err != nil {
+		t.Fatalf("second Save As = (%v, %v), want (true, nil)", isSaved, err)
+	}
+	assertDiskText(draft)
+	if dialogs.diskChangePrompts != 1 || doc.IsDirty() {
+		t.Fatal("the next Save As should save the draft without another conflict prompt")
+	}
+}
+
 // TestSavePreservesOriginalBytesWhenClean 覆盖同一字符有多个字节表示时的普通保存。
 func TestSavePreservesOriginalBytesWhenClean(t *testing.T) {
 	for _, test := range []struct {

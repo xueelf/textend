@@ -85,7 +85,7 @@ func (s *Service) Current() Config {
 // Load 读取嵌套设置。单个字段无效时使用默认值，根对象无效时保留当前配置。
 func (s *Service) Load() error {
 	path := s.FilePath()
-	data, err := os.ReadFile(path)
+	data, err := readSettingsFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -123,6 +123,18 @@ func (s *Service) Load() error {
 	return nil
 }
 
+// readSettingsFile 在打开设置文件前拒绝会阻塞读取的管道等特殊文件。
+func readSettingsFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	return os.ReadFile(path)
+}
+
 // enumValue 读取已知枚举，缺失或无效的值回退到默认值。
 func enumValue(raw json.RawMessage, fallback string, options ...string) string {
 	var value string
@@ -156,7 +168,7 @@ func (s *Service) SetTheme(id string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(path)
+	data, err := readSettingsFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("settings: read %q: %w", path, err)
 	}

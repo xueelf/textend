@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -50,6 +51,23 @@ func TestLoadUsesNestedSettingsAndNotifiesOnce(t *testing.T) {
 		if err := service.Load(); err == nil || service.Current() != expected || changes != 1 {
 			t.Errorf("Load %q: err = %v, config = %+v, changes = %d", invalid, err, service.Current(), changes)
 		}
+	}
+}
+
+func TestSettingsRejectNonRegularFile(t *testing.T) {
+	service := newTestService(t)
+	initial := service.Current()
+	if err := os.Mkdir(service.FilePath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Load(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("Load: expected a non-regular-file error, got %v", err)
+	}
+	if err := service.SetTheme("ayu-dark"); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("SetTheme: expected a non-regular-file error, got %v", err)
+	}
+	if current := service.Current(); current != initial {
+		t.Fatalf("settings changed after a failed read: %+v", current)
 	}
 }
 

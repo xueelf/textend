@@ -85,33 +85,38 @@ func New() *App {
 
 // Run 创建窗口并运行应用。
 func (a *App) Run() error {
-	mygo.App.OnBeforeQuit(a.onBeforeQuit)
-	mygo.App.OnQuitCanceled(func() {
-		a.isSessionHandled = false
-		a.isQuitting = false
-	})
-	if runtime.GOOS == "darwin" {
-		// 注册监听后，关闭最后一个窗口仍保留应用进程，便于从 Dock 重新打开。
-		mygo.App.OnWindowAllClosed(func() {})
-	}
 	mygo.App.WhenReady(func() {
-		var restoreErr error
-		dataDir, err := mygo.App.Path(mygo.PathUserData)
-		if err != nil {
-			log.Printf("textend: user data: %v", err)
-			a.prepareStartup()
+		dataDir, settingsErr := mygo.App.Path(mygo.PathUserData)
+		if settingsErr != nil {
+			settingsErr = fmt.Errorf("settings: locate settings.json: %w", settingsErr)
 		} else {
-			a.loadSettings(dataDir)
-			a.sessionStore = session.NewStore(filepath.Join(dataDir, "session"))
-			var restored bool
-			restored, restoreErr = a.restoreSession()
-			if restoreErr != nil {
-				log.Printf("textend: %v", restoreErr)
-				a.resetDocuments()
-			}
-			if !restored {
-				a.prepareStartup()
-			}
+			a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
+			settingsErr = a.settings.Load()
+		}
+		if settingsErr != nil {
+			log.Printf("textend: %v", settingsErr)
+			_ = a.showError(nil, "Could Not Load Settings", settingsErr)
+			mygo.App.Quit()
+			return
+		}
+
+		mygo.App.OnBeforeQuit(a.onBeforeQuit)
+		mygo.App.OnQuitCanceled(func() {
+			a.isSessionHandled = false
+			a.isQuitting = false
+		})
+		if runtime.GOOS == "darwin" {
+			// 注册监听后，关闭最后一个窗口仍保留应用进程，便于从 Dock 重新打开。
+			mygo.App.OnWindowAllClosed(func() {})
+		}
+		a.sessionStore = session.NewStore(filepath.Join(dataDir, "session"))
+		restored, restoreErr := a.restoreSession()
+		if restoreErr != nil {
+			log.Printf("textend: %v", restoreErr)
+			a.resetDocuments()
+		}
+		if !restored {
+			a.prepareStartup()
 		}
 		a.createWindow()
 		if runtime.GOOS == "darwin" {

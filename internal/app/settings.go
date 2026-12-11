@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -15,14 +14,6 @@ import (
 	"github.com/xueelf/textend/internal/settings"
 	"github.com/xueelf/textend/internal/theme"
 )
-
-// loadSettings 在恢复会话和创建窗口前加载应用数据目录中的设置。
-func (a *App) loadSettings(dataDir string) {
-	a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
-	if err := a.settings.Load(); err != nil {
-		log.Printf("textend: %v", err)
-	}
-}
 
 // committedThemeID 返回设置中的主题 ID，命令面板的实时预览不改变它。
 func (a *App) committedThemeID() string {

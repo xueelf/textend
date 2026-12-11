@@ -102,11 +102,18 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 			return style.Palette.Surface
 		}
 	}
-	labelColor := func() style.Color {
+	// State.Version 也会在选区变化时通知，按返回的正文版本过滤这些通知。
+	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/editor/mount.go#L188-L219
+	bufferVersion := ui.NewMemo(doc.Editor.Version)
+	isDirty := ui.NewMemo(func() bool {
+		// 保存、磁盘基线变化和 SetLineEnding 通过文档通知刷新。SetLineEnding 不改变正文版本。
 		a.documentRevision.Get()
-		doc.Editor.Version()
+		bufferVersion.Get()
+		return doc.IsDirty()
+	})
+	labelColor := func() style.Color {
 		switch {
-		case doc.IsDirty():
+		case isDirty.Get():
 			return style.Palette.Accent
 		case showsClose():
 			return style.Palette.Text

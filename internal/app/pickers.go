@@ -33,6 +33,7 @@ func (a *App) toggleStatusPicker(kind overlayKind) {
 // closeOverlay 关闭浮层，回滚未提交的主题预览，并恢复编辑器焦点。
 func (a *App) closeOverlay() {
 	a.overlaySignal.Set(overlayNone)
+	a.applyThemeVariant(a.committedThemeID())
 	a.requestEditorFocus()
 }
 

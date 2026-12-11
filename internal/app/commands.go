@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/xueelf/textend/internal/document"
+	"github.com/xueelf/textend/internal/theme"
 )
 
 // commandSpec 描述一个命令，带参数的命令只在进入参数层时生成候选。
@@ -60,6 +61,7 @@ type paletteContext struct {
 	encoding            string
 	lineEnding          string
 	hasMixedLineEndings bool
+	themeID             string
 }
 
 // paletteContext 读取当前文档和已提交的主题。
@@ -69,6 +71,7 @@ func (a *App) paletteContext() paletteContext {
 		hasDocument: doc != nil,
 		hasDiskPath: doc != nil && doc.Path != "",
 		encoding:    document.EncodingLabel(doc),
+		themeID:     a.committedThemeID(),
 	}
 	if doc != nil {
 		state.hasEditableDocument = !doc.Editor.ReadOnly
@@ -76,6 +79,23 @@ func (a *App) paletteContext() paletteContext {
 		state.lineEnding, state.hasMixedLineEndings = document.LineEndingLabel(doc.Editor.Buffer)
 	}
 	return state
+}
+
+// themePaletteItems 构造主题参数候选，并为其绑定预览和提交。
+func (a *App) themePaletteItems(current string) []paletteCell {
+	variants := theme.Variants()
+	items := make([]paletteCell, 0, len(variants))
+	for _, variant := range variants {
+		items = append(items, paletteCell{
+			Label:    variant.ID,
+			IsActive: current == variant.ID,
+			Preview:  func() { a.applyThemeVariant(variant.ID) },
+			Run: func(win *mygo.Window) error {
+				return a.setTheme(win, variant.ID)
+			},
+		})
+	}
+	return items
 }
 
 // encodingPaletteItems 构造重开或保存编码所用的参数候选。
@@ -210,6 +230,12 @@ func (a *App) commandSpecs(state paletteContext) []commandSpec {
 			Doc:       "Save the active file with a chosen character encoding.",
 			IsEnabled: state.hasEditableDocument,
 			Args:      func() []paletteCell { return a.encodingPaletteItems(state.encoding, true) },
+		},
+		{
+			Name:      "theme",
+			Doc:       fmt.Sprintf("Change the editor color theme (current: %s).", state.themeID),
+			IsEnabled: true,
+			Args:      func() []paletteCell { return a.themePaletteItems(state.themeID) },
 		},
 	}
 }

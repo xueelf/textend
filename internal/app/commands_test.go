@@ -3,11 +3,127 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/xueelf/textend/internal/document"
 )
+
+func TestPaletteThemeSwitchAndDirtySettingsSync(t *testing.T) {
+	a, _ := newTestApp(t)
+	if err := a.openSettings(nil); err != nil {
+		t.Fatalf("openSettings: %v", err)
+	}
+	settingsDoc := a.documents.Active()
+	// 模拟用户编辑后尚未保存的有效配置。
+	settingsDoc.Editor.Buffer.Set("{\n  \"customKey\": 123,\n  \"theme\": \"ayu-light\"\n}\n")
+	if !settingsDoc.IsDirty() {
+		t.Fatal("settings.json should be dirty")
+	}
+
+	tt := ui.NewTester(a.View, 900, 600)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	commandText := func() string {
+		t.Helper()
+		for _, node := range tt.Access().Nodes {
+			if node.Label == "Command palette query" {
+				return node.Value
+			}
+		}
+		t.Fatal("command palette input was not found")
+		return ""
+	}
+
+	// 从命令列表末尾进入主题选择，再用鼠标提交。
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	if a.overlaySignal.Peek() != overlayPalette {
+		t.Fatalf("after Cmd+Shift+P, overlay = %v, want overlayPalette", a.overlaySignal.Peek())
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	if commandText() != "theme" {
+		t.Fatalf("after Shift+Tab to last command, paletteQuery = %q, want %q", commandText(), "theme")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if commandText() != "theme " {
+		t.Fatalf("after Enter on theme, paletteQuery = %q, want %q", commandText(), "theme ")
+	}
+	tt.Click("ayu-mirage")
+
+	if a.theme.ID != "ayu-mirage" {
+		t.Errorf("theme = %q, want ayu-mirage", a.theme.ID)
+	}
+	if !settingsDoc.IsDirty() {
+		t.Errorf("dirty settings.json should stay dirty after programmatic patch")
+	}
+	bufText := settingsDoc.Editor.Buffer.String()
+	if !strings.Contains(bufText, `"customKey": 123`) || !strings.Contains(bufText, `"theme": "ayu-mirage"`) {
+		t.Errorf("settings buffer text = %s", bufText)
+	}
+
+	// 用补全键来回预览，确认筛选词不变。输入空格后才进入参数列表。
+	a.openPalette()
+	tt.Frame()
+	tt.Type("th")
+	tt.Key(0, ui.KeyTab)
+	if got := commandText(); got != "theme" || !tt.HasExactText("close-others") {
+		t.Fatalf("after first Tab on 'th': input = %q, candidates = %v", got, tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	if commandText() != "close-others" {
+		t.Fatalf("after 2nd Tab on 'th': query=%q, want 'close-others'", commandText())
+	}
+	tt.Key(ui.Shift, ui.KeyTab)
+	if commandText() != "theme" {
+		t.Fatalf("after Shift+Tab: query=%q, want 'theme'", commandText())
+	}
+	tt.Type(" ")
+	if got := commandText(); got != "theme " || !tt.HasExactText("ayu-light") {
+		t.Fatalf("after typing space: input = %q, candidates = %v", got, tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	if a.theme.ID != "ayu-light" || a.committedThemeID() != "ayu-mirage" {
+		t.Fatalf("1st Tab preview: theme=%q committed=%q, want ayu-light and ayu-mirage", a.theme.ID, a.committedThemeID())
+	}
+	tt.Key(0, ui.KeyTab)
+	if a.theme.ID != "ayu-dark" || a.committedThemeID() != "ayu-mirage" {
+		t.Fatalf("2nd Tab preview: theme=%q committed=%q, want ayu-dark and ayu-mirage", a.theme.ID, a.committedThemeID())
+	}
+	// 按 Esc 取消：应回滚到已提交的 ayu-mirage。
+	tt.Key(0, ui.KeyEscape)
+	if a.theme.ID != "ayu-mirage" || a.overlaySignal.Peek() != overlayNone {
+		t.Fatalf("after Escape cancel: theme=%q overlay=%v, want ayu-mirage and overlayNone", a.theme.ID, a.overlaySignal.Peek())
+	}
+
+	// 再次打开，Tab 预览到 ayu-dark，按 Enter 正式提交应用。
+	a.openPalette()
+	tt.Frame()
+	tt.Type("theme ")
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeyTab)
+	tt.Key(ui.Shift, ui.KeyTab)
+	if commandText() != "theme ayu-dark" || a.theme.ID != "ayu-dark" {
+		t.Fatalf("after Tab/Shift+Tab in theme args: query=%q theme=%q", commandText(), a.theme.ID)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.theme.ID != "ayu-dark" || a.committedThemeID() != "ayu-dark" || a.overlaySignal.Peek() != overlayNone {
+		t.Errorf("after Enter on 'theme ayu-dark': theme=%q committed=%q overlay=%v", a.theme.ID, a.committedThemeID(), a.overlaySignal.Peek())
+	}
+
+	// 窗口宽度变化时，补全栏和输入行的总高度始终为 60 像素。
+	a.openPalette()
+	tt.Resize(600, 600)
+	tt.Frame()
+	narrowPal, ok1 := tt.Find("Command palette")
+	tt.Resize(1400, 600)
+	tt.Frame()
+	widePal, ok2 := tt.Find("Command palette")
+	if !ok1 || !ok2 || widePal.H != narrowPal.H || widePal.H != 60 {
+		t.Errorf("wildmenu palette height: narrow=%v wide=%v, want both equal to 60", narrowPal.H, widePal.H)
+	}
+}
 
 // TestPaletteReplacesEncodingPicker 验证同一快捷键可以从编码选择器切换到命令面板，再关闭面板。
 func TestPaletteReplacesEncodingPicker(t *testing.T) {

@@ -2,8 +2,11 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"log"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui/editor"
@@ -18,6 +21,19 @@ func (a *App) loadSettings(dataDir string) {
 	a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
 	if err := a.settings.Load(); err != nil {
 		log.Printf("textend: %v", err)
+	}
+}
+
+// committedThemeID 返回设置中的主题 ID，命令面板的实时预览不改变它。
+func (a *App) committedThemeID() string {
+	return a.settings.Current().Theme
+}
+
+// applyThemeVariant 在窗口和已打开的编辑器中应用或预览指定主题。
+func (a *App) applyThemeVariant(id string) {
+	next := theme.ByID(id)
+	if a.theme.ID != next.ID {
+		a.applyEditorSettings(a.settings.Current().Editor, next)
 	}
 }
 
@@ -50,6 +66,44 @@ func (a *App) onSettingChanged(previous, current settings.Config) {
 	} else if previous.Tabs != current.Tabs {
 		a.invalidateWindow()
 	}
+}
+
+// setTheme 在打开的设置标签中先编辑正文，再按普通文件规则保存。
+func (a *App) setTheme(win *mygo.Window, id string) error {
+	doc := a.documents.ByPath(a.settings.FilePath())
+	if doc == nil {
+		if err := a.settings.SetTheme(id); err != nil {
+			return a.showError(win, "Could not Change Theme", err)
+		}
+		return nil
+	}
+	if doc.Editor.ReadOnly {
+		return a.showError(win, "Could not Change Theme", fmt.Errorf("settings: update %q: %w", doc.Path, os.ErrPermission))
+	}
+	wasDirty := doc.IsDirty()
+	buffer := doc.Editor.Buffer
+	text := document.BufferText(buffer)
+	edit, err := a.settings.ThemeEdit(text, id)
+	if err != nil {
+		return a.showError(win, "Could not Change Theme", err)
+	}
+	if edit.Changes(text) {
+		applySettingsEdit(buffer, text, edit)
+		a.invalidateWindow()
+	}
+	if wasDirty {
+		a.settings.ApplyTheme(id)
+		return nil
+	}
+	_, err = a.saveDocument(win, doc, "")
+	return err
+}
+
+// applySettingsEdit 将 JSON 的磁盘字节范围转换为缓冲区中以 LF 计的偏移。
+func applySettingsEdit(buffer *editor.Buffer, text string, edit settings.TextEdit) {
+	start := edit.Start - strings.Count(text[:edit.Start], "\r\n")
+	end := edit.End - strings.Count(text[:edit.End], "\r\n")
+	buffer.Edit(editor.Edit{Start: start, End: end, Text: edit.Text})
 }
 
 // onDocumentSynced 在文档内容和磁盘确认同步后刷新应用使用的配置。

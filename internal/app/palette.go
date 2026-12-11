@@ -156,6 +156,7 @@ func (a *App) renderPalette() {
 						return
 					}
 					setFilter(query.Peek())
+					a.applyThemeVariant(a.committedThemeID())
 				})
 				input.Label("Command palette query").AutoFocus().Style(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.Text))
 			})

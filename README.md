@@ -60,7 +60,7 @@ go tool mygo dev
   - [ ] Recent files
   - [ ] Update checks
 - [x] App
-  - [ ] Built-in theme switching
+  - [x] Built-in theme switching
   - [ ] Custom themes
   - [x] Hot Exit session restore
   - [x] Configuration file

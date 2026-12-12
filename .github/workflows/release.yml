@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      # 检查更新使用的 Go semver 不接受多余的前导零。
+      - '!v0[0-9]*'
+      - '!v*.0[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, platform: darwin/arm64, package: '*.dmg', asset: textend-macos-arm64.dmg }
+          - { runner: macos-latest, platform: darwin/amd64, package: '*.dmg', asset: textend-macos-amd64.dmg }
+          - { runner: ubuntu-latest, platform: windows/amd64, package: '*-setup-*.exe', asset: textend-windows-amd64.exe }
+          - { runner: ubuntu-latest, platform: windows/arm64, package: '*-setup-*.exe', asset: textend-windows-arm64.exe }
+          - { runner: ubuntu-latest, platform: linux/amd64, package: '*.tar.gz', asset: textend-linux-amd64.tar.gz }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install NSIS
+        if: startsWith(matrix.platform, 'windows/')
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Build package
+        run: bun --no-install scripts/build.ts "${{ matrix.platform }}" -version "$GITHUB_REF_NAME"
+
+      # 固定 Release 附件名，供 latest/download 链接跨版本复用。
+      - name: Set download filename
+        run: mv build/*/${{ matrix.package }} "build/${{ matrix.asset }}"
+
+      # 使用 ZIP 在任务之间传递安装包，允许重新运行时覆盖。https://github.com/actions/upload-artifact/issues/769
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: build/${{ matrix.asset }}
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: release
+          merge-multiple: true
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bun --no-install scripts/publish.ts

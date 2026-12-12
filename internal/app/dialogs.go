@@ -42,6 +42,7 @@ type dialogs interface {
 	ConfirmClose(parent *mygo.Window, name string) (closeChoice, error)
 	ConfirmDiskChange(parent *mygo.Window, name string) (diskChangeChoice, error)
 	ConfirmFileReadFailure(parent *mygo.Window, name string, isMissing, hasContents bool) (fileReadChoice, error)
+	ShowSettingsError(title string, settingsErr error, isRestoreAvailable bool) (bool, error)
 	Error(parent *mygo.Window, title string, err error) error
 }
 
@@ -144,6 +145,28 @@ func (nativeDialogs) ConfirmFileReadFailure(parent *mygo.Window, name string, is
 		return fileReadKeepOpen, err
 	}
 	return action, nil
+}
+
+// ShowSettingsError 显示独立的启动错误提示，并返回用户是否选择恢复配置。
+func (nativeDialogs) ShowSettingsError(title string, settingsErr error, isRestoreAvailable bool) (bool, error) {
+	options := mygo.MessageOptions{
+		Type:    mygo.MessageError,
+		Title:   "Textend",
+		Message: title,
+		Detail:  settingsErr.Error(),
+		Buttons: []string{"Quit Textend"},
+	}
+	if runtime.GOOS == "darwin" {
+		// 独立的 AppKit 警告框会显示应用图标。
+		options.Type = mygo.MessageWarning
+	}
+	if isRestoreAvailable {
+		options.Detail += "\n\nRestoring defaults will replace settings.json and discard your custom settings."
+		options.Buttons = append(options.Buttons, "Restore Defaults")
+		options.DestructiveButtons = []int{1}
+	}
+	result, err := mygo.Dialog.Message(options)
+	return err == nil && isRestoreAvailable && result.Button == 1, err
 }
 
 // Error 显示错误对话框。

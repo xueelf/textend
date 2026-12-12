@@ -11,18 +11,20 @@ import (
 )
 
 type fakeDialogs struct {
-	openPath          string
-	savePath          string
-	saveDefaultPath   string
-	beforeSave        func()
-	beforeClose       func(string)
-	closeChoices      []closeChoice
-	diskChangeChoices []diskChangeChoice
-	diskChangePrompts int
-	diskChangeError   error
-	fileReadPrompts   []bool
-	fileReadChoice    fileReadChoice
-	errors            []string
+	openPath                  string
+	savePath                  string
+	saveDefaultPath           string
+	beforeSave                func()
+	beforeClose               func(string)
+	closeChoices              []closeChoice
+	diskChangeChoices         []diskChangeChoice
+	diskChangePrompts         int
+	diskChangeError           error
+	fileReadPrompts           []bool
+	fileReadChoice            fileReadChoice
+	settingsRestorePrompts    []bool
+	isSettingsRestoreSelected bool
+	errors                    []string
 }
 
 // Open 返回测试预设的打开路径。
@@ -70,6 +72,12 @@ func (f *fakeDialogs) ConfirmDiskChange(*mygo.Window, string) (diskChangeChoice,
 func (f *fakeDialogs) ConfirmFileReadFailure(_ *mygo.Window, _ string, _ bool, hasContents bool) (fileReadChoice, error) {
 	f.fileReadPrompts = append(f.fileReadPrompts, hasContents)
 	return f.fileReadChoice, nil
+}
+
+// ShowSettingsError 记录设置错误，并模拟用户是否选择恢复默认值。
+func (f *fakeDialogs) ShowSettingsError(_ string, _ error, isRestoreAvailable bool) (bool, error) {
+	f.settingsRestorePrompts = append(f.settingsRestorePrompts, isRestoreAvailable)
+	return isRestoreAvailable && f.isSettingsRestoreSelected, nil
 }
 
 // Error 保留错误标题和内容供测试核对。

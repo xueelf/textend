@@ -2,17 +2,73 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/xueelf/textend/internal/document"
+	"github.com/xueelf/textend/internal/settings"
 )
+
+func TestRestoreStartupSettings(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		isRestoreSelected bool
+		isReadOnly        bool
+	}{
+		{name: "quit"},
+		{name: "restore", isRestoreSelected: true},
+		{name: "write denied", isRestoreSelected: true, isReadOnly: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			application, dialogs := newTestApp(t)
+			path := application.settings.FilePath()
+			defaults := application.settings.Current()
+			const invalid = `{"theme":"ayu-dark",`
+			if err := os.WriteFile(path, []byte(invalid), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if test.isReadOnly {
+				removeWritePermission(t, path)
+			}
+			loadErr := application.settings.Load()
+			if loadErr == nil {
+				t.Fatal("invalid settings should fail to load")
+			}
+			dialogs.isSettingsRestoreSelected = test.isRestoreSelected
+			wantContinue := test.isRestoreSelected && !test.isReadOnly
+			if isContinuing := application.restoreStartupSettings(loadErr); isContinuing != wantContinue {
+				t.Fatalf("continue startup = %t, want %t", isContinuing, wantContinue)
+			}
+			wantPrompts := []bool{true}
+			if test.isReadOnly {
+				wantPrompts = append(wantPrompts, false)
+			}
+			if !slices.Equal(dialogs.settingsRestorePrompts, wantPrompts) {
+				t.Fatalf("restore options = %v, want %v", dialogs.settingsRestorePrompts, wantPrompts)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantContinue {
+				var saved settings.Config
+				if err := json.Unmarshal(data, &saved); err != nil || saved != defaults {
+					t.Fatalf("restored file = %+v, err = %v, want defaults %+v", saved, err, defaults)
+				}
+			} else if string(data) != invalid {
+				t.Fatalf("original configuration was changed: %q", data)
+			}
+		})
+	}
+}
 
 func TestThemeCommandRespectsUnopenedFileWritePermission(t *testing.T) {
 	a, dialogs := newTestApp(t)

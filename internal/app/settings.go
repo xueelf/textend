@@ -15,6 +15,25 @@ import (
 	"github.com/xueelf/textend/internal/theme"
 )
 
+// restoreStartupSettings 只有用户选择恢复且写入成功时才允许继续启动。
+func (a *App) restoreStartupSettings(loadErr error) bool {
+	log.Printf("textend: %v", loadErr)
+	isRestoreSelected, err := a.dialogs.ShowSettingsError("Could Not Load Settings", loadErr, a.settings.CanRestoreDefaults())
+	if err != nil {
+		log.Printf("textend: show settings error: %v", err)
+		return false
+	}
+	if !isRestoreSelected {
+		return false
+	}
+	if err := a.settings.RestoreDefaults(); err != nil {
+		log.Printf("textend: %v", err)
+		_, _ = a.dialogs.ShowSettingsError("Could Not Restore Default Settings", err, false)
+		return false
+	}
+	return true
+}
+
 // committedThemeID 返回设置中的主题 ID，命令面板的实时预览不改变它。
 func (a *App) committedThemeID() string {
 	return a.settings.Current().Theme

@@ -66,6 +66,12 @@ func TestSettingsRejectNonRegularFile(t *testing.T) {
 	if err := service.SetTheme("ayu-dark"); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("SetTheme: expected a non-regular-file error, got %v", err)
 	}
+	if service.CanRestoreDefaults() {
+		t.Fatal("a directory must not be eligible for restore")
+	}
+	if err := service.RestoreDefaults(); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("RestoreDefaults: expected a non-regular-file error, got %v", err)
+	}
 	if current := service.Current(); current != initial {
 		t.Fatalf("settings changed after a failed read: %+v", current)
 	}
@@ -123,6 +129,7 @@ func TestSettingsWritesPreserveDanglingSymlink(t *testing.T) {
 	}{
 		{name: "initialize", write: (*Service).EnsureFile},
 		{name: "change theme", write: func(service *Service) error { return service.SetTheme("ayu-dark") }},
+		{name: "restore defaults", write: (*Service).RestoreDefaults},
 	} {
 		t.Run(operation.name, func(t *testing.T) {
 			service := newTestService(t)

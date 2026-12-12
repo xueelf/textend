@@ -93,9 +93,7 @@ func (a *App) Run() error {
 			a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
 			settingsErr = a.settings.Load()
 		}
-		if settingsErr != nil {
-			log.Printf("textend: %v", settingsErr)
-			_ = a.showError(nil, "Could Not Load Settings", settingsErr)
+		if settingsErr != nil && !a.restoreStartupSettings(settingsErr) {
 			mygo.App.Quit()
 			return
 		}

@@ -115,24 +115,28 @@ func (s *Service) Load() error {
 	}
 	_ = json.Unmarshal(editor["noScrollPastEnd"], &current.Editor.NoScrollPastEnd)
 
-	s.mu.Lock()
-	previous := s.current
-	s.current = current
-	s.mu.Unlock()
-	s.notify(previous, current)
+	s.setCurrent(current)
 	return nil
 }
 
 // readSettingsFile 在打开设置文件前拒绝会阻塞读取的管道等特殊文件。
 func readSettingsFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := requireRegularSettingsFile(path); err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
-	}
 	return os.ReadFile(path)
+}
+
+// requireRegularSettingsFile 确认设置路径指向已有的普通文件。
+func requireRegularSettingsFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("not a regular file")
+	}
+	return nil
 }
 
 // enumValue 读取已知枚举，缺失或无效的值回退到默认值。
@@ -155,11 +159,36 @@ func (s *Service) EnsureFile() error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("settings: stat %q: %w", path, err)
 	}
-	data, err := s.canonical()
+	data, err := canonical(s.Current())
 	if err != nil {
 		return err
 	}
 	return writeSettingsAtomic(path, data)
+}
+
+// CanRestoreDefaults 判断当前设置路径是否允许替换为默认值。
+func (s *Service) CanRestoreDefaults() bool {
+	return requireRegularSettingsFile(s.FilePath()) == nil
+}
+
+// RestoreDefaults 原子替换已有设置文件，并在写入成功后应用默认值。
+func (s *Service) RestoreDefaults() error {
+	path, err := s.writeTarget()
+	if err != nil {
+		return err
+	}
+	if err := requireRegularSettingsFile(path); err != nil {
+		return fmt.Errorf("settings: replace %q: %w", path, err)
+	}
+	data, err := canonical(s.defaults)
+	if err != nil {
+		return err
+	}
+	if err := writeSettingsAtomic(path, data); err != nil {
+		return err
+	}
+	s.setCurrent(s.defaults)
+	return nil
 }
 
 // SetTheme 只改写未打开的设置文件中的 theme，写盘成功后更新内存。
@@ -193,7 +222,7 @@ func (s *Service) ThemeEdit(text, id string) (TextEdit, error) {
 	}
 	source := text
 	if strings.TrimSpace(strings.TrimPrefix(source, jsonUTF8BOM)) == "" {
-		data, err := s.canonical()
+		data, err := canonical(s.Current())
 		if err != nil {
 			return TextEdit{}, err
 		}
@@ -226,6 +255,15 @@ func (s *Service) ApplyTheme(id string) {
 	s.notify(previous, current)
 }
 
+// setCurrent 替换生效配置，并在锁外通知订阅者。
+func (s *Service) setCurrent(current Config) {
+	s.mu.Lock()
+	previous := s.current
+	s.current = current
+	s.mu.Unlock()
+	s.notify(previous, current)
+}
+
 // OnDidChange 在生效配置改变后通知一次，回调在锁外执行。
 func (s *Service) OnDidChange(fn func(previous, current Config)) {
 	s.mu.Lock()
@@ -247,8 +285,8 @@ func (s *Service) notify(previous, current Config) {
 }
 
 // canonical 返回 2 空格缩进及末尾换行的规范 JSON。
-func (s *Service) canonical() ([]byte, error) {
-	data, err := json.MarshalIndent(s.Current(), "", "  ")
+func canonical(config Config) ([]byte, error) {
+	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return nil, err
 	}

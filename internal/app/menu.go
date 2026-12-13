@@ -1,6 +1,8 @@
 package app
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -57,12 +59,27 @@ func (a *App) menu() *mygo.Menu {
 		}
 		fileMenu = append(fileMenu, menuItem)
 	}
-	return mygo.NewMenu([]*mygo.MenuItem{
+	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "File", Submenu: fileMenu},
 		{Role: mygo.RoleEditMenu},
 		{Role: mygo.RoleWindowMenu},
-	})
+	}
+	update := &mygo.MenuItem{
+		ID: "check-updates", Label: "Check for Updates…",
+		Click: func(_ *mygo.MenuItem, win *mygo.Window) { _ = a.checkForUpdates(win) },
+	}
+	if runtime.GOOS == "darwin" {
+		items[0].Submenu = []*mygo.MenuItem{
+			{Role: mygo.RoleAbout}, update, mygo.Separator(),
+			{Role: mygo.RoleServices}, mygo.Separator(),
+			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide},
+			mygo.Separator(), {Role: mygo.RoleQuit},
+		}
+	} else {
+		items = append(items, &mygo.MenuItem{Label: "Help", Submenu: []*mygo.MenuItem{update}})
+	}
+	return mygo.NewMenu(items)
 }
 
 // isSaveMenuItemEnabled 根据活动文档的权限和可用正文判断能否保存或另存。

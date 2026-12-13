@@ -136,6 +136,12 @@ func (a *App) eolPaletteItems(current string) []paletteCell {
 func (a *App) commandSpecs(state paletteContext) []commandSpec {
 	return []commandSpec{
 		{
+			Name:      "check-updates",
+			Doc:       "Check GitHub Releases for a newer version of Textend.",
+			IsEnabled: true,
+			Run:       a.checkForUpdates,
+		},
+		{
 			Name:      "close-all",
 			Doc:       "Close all open tabs.",
 			IsEnabled: state.hasDocument,

@@ -42,6 +42,9 @@ type App struct {
 	isSessionHandled bool
 	isQuitting       bool
 
+	isCheckingUpdates bool
+	updateWindow      *mygo.Window
+
 	documentRevision *ui.Signal[uint64]
 	focusRevision    *ui.Signal[uint64]
 	overlaySignal    *ui.Signal[overlayKind]

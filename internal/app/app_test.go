@@ -24,6 +24,7 @@ type fakeDialogs struct {
 	fileReadChoice            fileReadChoice
 	settingsRestorePrompts    []bool
 	isSettingsRestoreSelected bool
+	updatePrompts             []string
 	errors                    []string
 }
 
@@ -78,6 +79,12 @@ func (f *fakeDialogs) ConfirmFileReadFailure(_ *mygo.Window, _ string, _ bool, h
 func (f *fakeDialogs) ShowSettingsError(_ string, _ error, isRestoreAvailable bool) (bool, error) {
 	f.settingsRestorePrompts = append(f.settingsRestorePrompts, isRestoreAvailable)
 	return isRestoreAvailable && f.isSettingsRestoreSelected, nil
+}
+
+// ShowUpdate 记录显示的版本并关闭提示。
+func (f *fakeDialogs) ShowUpdate(_ *mygo.Window, _, latest string) (bool, error) {
+	f.updatePrompts = append(f.updatePrompts, latest)
+	return false, nil
 }
 
 // Error 保留错误标题和内容供测试核对。

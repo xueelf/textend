@@ -43,6 +43,7 @@ type dialogs interface {
 	ConfirmDiskChange(parent *mygo.Window, name string) (diskChangeChoice, error)
 	ConfirmFileReadFailure(parent *mygo.Window, name string, isMissing, hasContents bool) (fileReadChoice, error)
 	ShowSettingsError(title string, settingsErr error, isRestoreAvailable bool) (bool, error)
+	ShowUpdate(parent *mygo.Window, current, latest string) (bool, error)
 	Error(parent *mygo.Window, title string, err error) error
 }
 
@@ -167,6 +168,14 @@ func (nativeDialogs) ShowSettingsError(title string, settingsErr error, isRestor
 	}
 	result, err := mygo.Dialog.Message(options)
 	return err == nil && isRestoreAvailable && result.Button == 1, err
+}
+
+// ShowUpdate 展示检查结果，只有用户选择查看发布页时才返回 true。
+func (nativeDialogs) ShowUpdate(parent *mygo.Window, current, latest string) (bool, error) {
+	options := updateMessage(current, latest)
+	options.Parent = parent
+	result, err := mygo.Dialog.Message(options)
+	return err == nil && len(options.Buttons) > 1 && result.Button == 0, err
 }
 
 // Error 显示错误对话框。

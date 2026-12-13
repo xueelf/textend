@@ -86,7 +86,7 @@ Creating a `.dmg` requires macOS. Building a Windows installer on macOS or Linux
   - [ ] File comparison
 - [x] Menu bar
   - [ ] Recent files
-  - [ ] Update checks
+  - [x] Update checks
 - [x] App
   - [x] Built-in theme switching
   - [ ] Custom themes

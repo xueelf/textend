@@ -86,7 +86,7 @@ bun scripts/build.ts windows/amd64
   - [ ] 文件对比
 - [x] 菜单栏
   - [ ] 最近文件
-  - [ ] 更新检查
+  - [x] 检查更新
 - [x] App
   - [x] 内置主题切换
   - [ ] 自定义主题

@@ -80,6 +80,25 @@ func TestSettingsRejectNonRegularFile(t *testing.T) {
 	}
 }
 
+// TestThemeEditBlankFile 验证空白文件保留 BOM 并一次写入当前设置和所选主题。
+func TestThemeEditBlankFile(t *testing.T) {
+	service := newTestService(t)
+	const text = "\ufeff \r\n"
+	edit, err := service.ThemeEdit(text, "ayu-dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := service.Current()
+	config.Theme = "ayu-dark"
+	want, err := canonical(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := edit.apply(text); got != jsonUTF8BOM+string(want) {
+		t.Errorf("unexpected settings after theme edit: %q", got)
+	}
+}
+
 func TestSetThemePreservesDiskAndBufferBytes(t *testing.T) {
 	service := newTestService(t)
 	disk := "\ufeff{\r\n\t\"unknown\":[1,{\"a\":\"x,y\"}],\r\n\t\"theme\" : \"ayu-light\"\r\n}\r\n"

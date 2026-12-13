@@ -201,29 +201,22 @@ func (s *Service) ThemeEdit(text, id string) (TextEdit, error) {
 	if !slices.Contains(s.themeIDs, id) {
 		return TextEdit{}, fmt.Errorf("settings: unknown theme %q", id)
 	}
-	source := text
-	if strings.TrimSpace(strings.TrimPrefix(source, jsonUTF8BOM)) == "" {
-		data, err := canonical(s.Current())
-		if err != nil {
-			return TextEdit{}, err
-		}
-		source = string(data)
-		if strings.HasPrefix(text, jsonUTF8BOM) {
-			source = jsonUTF8BOM + source
-		}
+	body, hasBOM := strings.CutPrefix(text, jsonUTF8BOM)
+	if strings.TrimSpace(body) != "" {
+		return themeEdit(text, id)
 	}
-	edit, err := themeEdit(source, id)
+	// 空文件直接用当前配置和新主题生成正文，保留已有的 BOM。
+	config := s.Current()
+	config.Theme = id
+	data, err := canonical(config)
 	if err != nil {
 		return TextEdit{}, err
 	}
-	if source != text {
-		edit = TextEdit{
-			Start: 0,
-			End:   len(text),
-			Text:  edit.apply(source),
-		}
+	replacement := string(data)
+	if hasBOM {
+		replacement = jsonUTF8BOM + replacement
 	}
-	return edit, nil
+	return TextEdit{End: len(text), Text: replacement}, nil
 }
 
 // ApplyTheme 更新已验证的主题，并保留其余已加载的设置。

@@ -135,6 +135,7 @@ func newTestApp(t *testing.T) (*App, *fakeDialogs) {
 func TestReadOnlyTabSaveMenu(t *testing.T) {
 	a, _ := newTestApp(t)
 	state := document.RestoreState{
+		TabID:        "locked-tab",
 		Encoding:     "UTF-8",
 		Path:         filepath.Join(t.TempDir(), "locked.txt"),
 		AccessLocked: true,

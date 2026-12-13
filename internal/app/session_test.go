@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/xueelf/textend/internal/session"
 )
 
 func TestDiskChangeDialogFailureKeepsChangesUnresolved(t *testing.T) {
@@ -959,11 +960,80 @@ func TestSessionRestorePreservesBlankAndCleanTabs(t *testing.T) {
 	if len(restoredTabs) != 2 {
 		t.Fatalf("restored tabs = %d, want 2", len(restoredTabs))
 	}
+	for index, tab := range tabs {
+		if got := restoredTabs[index].TabID; got == "" || got != tab.TabID {
+			t.Errorf("restored tab %d ID = %q, want %q", index, got, tab.TabID)
+		}
+	}
 	if !restoredTabs[0].IsBlankUntitled() {
 		t.Errorf("tab 0 = %+v, want blank untitled", restoredTabs[0])
 	}
 	if restoredTabs[1].Path != tabs[1].Path {
 		t.Errorf("tab 1 path = %q, want %q", restoredTabs[1].Path, tabs[1].Path)
+	}
+}
+
+// TestSessionTabIDSurvivesDraftChanges 验证两个同名标签重排、更新草稿和恢复后各自保留身份。
+func TestSessionTabIDSurvivesDraftChanges(t *testing.T) {
+	application, _ := newTestApp(t)
+	first := application.documents.Active()
+	first.Editor.Buffer.Set("first")
+	second, err := application.documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.Editor.Buffer.Set("second")
+	firstID, secondID := first.TabID, second.TabID
+	if firstID == "" || secondID == "" || firstID == secondID {
+		t.Fatal("untitled tabs must have distinct IDs before saving")
+	}
+	if err := application.saveSession(); err != nil {
+		t.Fatal(err)
+	}
+	application.documents.Reorder([]int{0}, 2)
+	first.Editor.Buffer.Set("updated")
+	if err := application.saveSession(); err != nil {
+		t.Fatal(err)
+	}
+	restarted, _ := newTestApp(t)
+	restarted.sessionStore = application.sessionStore
+	if isRestored, err := restarted.restoreSession(); err != nil || !isRestored {
+		t.Fatalf("restoreSession = (%t, %v)", isRestored, err)
+	}
+	tabs := restarted.documents.Documents()
+	if len(tabs) != 2 || tabs[0].TabID != secondID || tabs[1].TabID != firstID {
+		t.Fatal("restoring reordered tabs lost their original IDs")
+	}
+	if tabs[0].Editor.Buffer.String() != "second" || tabs[1].Editor.Buffer.String() != "updated" {
+		t.Fatal("restored tabs must reference their latest drafts")
+	}
+}
+
+// TestSessionRejectsInvalidTabs 验证损坏的索引不会覆盖当前标签或原会话。
+func TestSessionRejectsInvalidTabs(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		tab  session.Tab
+	}{
+		{"missing ID", session.Tab{Encoding: "UTF-8"}},
+		{"duplicate ID", session.Tab{TabID: "first", Encoding: "UTF-8"}},
+		{"missing encoding", session.Tab{TabID: "second"}},
+		{"unknown encoding", session.Tab{TabID: "second", Encoding: "unknown"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			application, _ := newTestApp(t)
+			original := application.documents.Active()
+			tabs := []session.Tab{{TabID: "first", Encoding: "UTF-8"}, test.tab}
+			if err := application.sessionStore.Save(session.State{Tabs: tabs}); err != nil {
+				t.Fatal(err)
+			}
+			if isRestored, err := application.restoreSession(); isRestored || err == nil {
+				t.Fatalf("restoreSession = (%t, %v), want an invalid tab error", isRestored, err)
+			}
+			if application.sessionStore != nil || application.documents.Active() != original {
+				t.Fatal("invalid session must disable writes and leave the active tab intact")
+			}
+		})
 	}
 }
 

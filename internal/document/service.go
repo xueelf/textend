@@ -1,6 +1,7 @@
 package document
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,7 +16,8 @@ var errDocumentNotOpen = errors.New("document is not open")
 
 // RestoreState 是从会话恢复一个标签所需的最小状态。
 type RestoreState struct {
-	Path string
+	TabID string
+	Path  string
 	// Text 是调用方已准备好的缓冲区文本，包含逐行行尾。
 	Text              string
 	Encoding          string
@@ -59,7 +61,7 @@ func (s *Service) New() (*Document, error) {
 		return doc, nil
 	}
 
-	doc := s.newDocument(editor.NewBuffer(""))
+	doc := s.newDocument(editor.NewBuffer(""), rand.Text())
 	s.documents = append(s.documents, doc)
 	s.active = doc
 	s.mu.Unlock()
@@ -68,11 +70,12 @@ func (s *Service) New() (*Document, error) {
 	return doc, nil
 }
 
-// newDocument 创建文档，并将缓冲区交给文档自己的编辑器状态。
-func (s *Service) newDocument(buffer *editor.Buffer) *Document {
+// newDocument 为指定标签创建独立的编辑器状态。
+func (s *Service) newDocument(buffer *editor.Buffer, tabID string) *Document {
 	state := s.newEditor()
 	state.Buffer = buffer
 	return &Document{
+		TabID:       tabID,
 		DisplayName: "Untitled",
 		Editor:      state,
 		Encoding:    "UTF-8",
@@ -110,7 +113,7 @@ func (s *Service) Restore(state RestoreState) (*Document, error) {
 		s.mu.Unlock()
 		return nil, fmt.Errorf("document: cannot restore %q: multiple tabs refer to %q", state.Path, path)
 	}
-	doc := s.newDocument(buffer)
+	doc := s.newDocument(buffer, state.TabID)
 	if path != "" {
 		s.setPathLocked(doc, path)
 	}

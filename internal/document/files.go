@@ -2,6 +2,7 @@ package document
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -55,7 +56,7 @@ func (s *Service) Open(path string) (*Document, error) {
 			s.mu.Unlock()
 			return nil, errors.New("document: missing editor factory")
 		}
-		doc = s.newDocument(editor.NewBuffer(text))
+		doc = s.newDocument(editor.NewBuffer(text), rand.Text())
 		s.documents = append(s.documents, doc)
 		s.active = doc
 	}

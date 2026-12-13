@@ -26,8 +26,9 @@ type State struct {
 	Tabs   []Tab
 }
 
-// Tab 保存单个标签的元数据。未保存正文存放在 drafts/<DraftID> 独立文件中。
+// Tab 保存单个标签的元数据。TabID 标识标签，DraftID 指向本次会话保存的正文版本。
 type Tab struct {
+	TabID      string
 	DraftID    string
 	Path       string
 	Dirty      bool

@@ -22,16 +22,19 @@ func TestRestoreDoesNotSwallowBlankUntitled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := s.Restore(RestoreState{Encoding: "UTF-8"}); err != nil {
+	if _, err := s.Restore(RestoreState{TabID: "blank", Encoding: "UTF-8"}); err != nil {
 		t.Fatalf("Restore blank untitled: %v", err)
 	}
-	if _, err := s.Restore(RestoreState{Path: file, Encoding: "UTF-8", Text: "clean content\n"}); err != nil {
+	if _, err := s.Restore(RestoreState{TabID: "file", Path: file, Encoding: "UTF-8", Text: "clean content\n"}); err != nil {
 		t.Fatalf("Restore clean file: %v", err)
 	}
 
 	tabs := s.Documents()
 	if len(tabs) != 2 {
 		t.Fatalf("len(Documents()) = %d, want 2 (blank untitled must not be swallowed)", len(tabs))
+	}
+	if tabs[0].TabID != "blank" || tabs[1].TabID != "file" {
+		t.Fatal("restored tabs must retain their original IDs")
 	}
 	if !tabs[0].IsBlankUntitled() || tabs[0].DisplayName != "Untitled" {
 		t.Errorf("tabs[0] = %+v, want blank untitled", tabs[0])
@@ -103,10 +106,13 @@ func TestOpenAndSaveAsKeepDocumentIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := blank.Editor
+	state, tabID := blank.Editor, blank.TabID
 	first, err := service.Open(firstPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if tabID == "" || first.TabID != tabID {
+		t.Fatalf("opening a file changed the blank tab ID from %q to %q", tabID, first.TabID)
 	}
 	if first != blank || first.Editor != state || first.Editor.Buffer.String() != "first" {
 		t.Fatal("Open must reuse the active blank document and its editor")
@@ -116,6 +122,9 @@ func TestOpenAndSaveAsKeepDocumentIdentity(t *testing.T) {
 	second, err := service.Open(secondPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if second.TabID == "" || second.TabID == tabID {
+		t.Fatal("opening another file must allocate a distinct tab ID")
 	}
 	service.Activate(first)
 	buffer.Set("unsaved first")
@@ -135,7 +144,7 @@ func TestOpenAndSaveAsKeepDocumentIdentity(t *testing.T) {
 	if err != nil || alreadyOpen || saved != first {
 		t.Fatalf("SaveAs new path = (%v, %v, %v)", saved, alreadyOpen, err)
 	}
-	if service.ByPath(firstPath) != nil || service.ByPath(newPath) != first || !service.Contains(first) {
+	if first.TabID != tabID || service.ByPath(firstPath) != nil || service.ByPath(newPath) != first || !service.Contains(first) {
 		t.Fatal("SaveAs must update the path index and preserve the document identity")
 	}
 	if first.Editor != state || first.Editor.Buffer != buffer || first.IsDirty() {
@@ -248,7 +257,7 @@ func TestEncodingAndLineEndingsPreserved(t *testing.T) {
 func TestSaveAsWithEncodingCommitsAfterWrite(t *testing.T) {
 	const text = "你好\r\nsecond\nthird\r"
 	service := newTestService()
-	doc, err := service.Restore(RestoreState{Text: text, Encoding: "UTF-8", Dirty: true})
+	doc, err := service.Restore(RestoreState{TabID: "draft", Text: text, Encoding: "UTF-8", Dirty: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,6 +36,7 @@ func (a *App) saveSession() error {
 	state := session.State{Tabs: make([]session.Tab, 0, len(documents))}
 	for index, doc := range documents {
 		savedTab := session.Tab{
+			TabID:    doc.TabID,
 			Path:     doc.Path,
 			Dirty:    doc.IsDirty(),
 			Encoding: doc.Encoding,
@@ -87,9 +88,17 @@ func (a *App) restoreSession() (isRestored bool, err error) {
 		return false, nil
 	}
 
-	// 全部草稿可读后才替换当前标签。磁盘冲突留到对应标签激活时处理。
+	// 确认每个标签的 ID 唯一且草稿可读后，再替换当前标签。
+	seenTabIDs := make(map[string]bool, len(state.Tabs))
 	drafts := make([]string, len(state.Tabs))
 	for index, tab := range state.Tabs {
+		if tab.TabID == "" {
+			return false, fmt.Errorf("session: missing ID for tab %d", index+1)
+		}
+		if seenTabIDs[tab.TabID] {
+			return false, fmt.Errorf("session: duplicate tab ID %q", tab.TabID)
+		}
+		seenTabIDs[tab.TabID] = true
 		if encoding, ok := document.FindEncoding(tab.Encoding); !ok || encoding.ID != tab.Encoding || encoding.BOM {
 			return false, fmt.Errorf("session: invalid encoding %q for tab %d", tab.Encoding, index+1)
 		}
@@ -132,6 +141,7 @@ func (a *App) restoreSession() (isRestored bool, err error) {
 // 文件缺失或权限不足时保留标签和草稿，其他读取错误中止会话恢复。
 func (a *App) prepareRestoreState(savedTab session.Tab, draftText string) (document.RestoreState, error) {
 	restored := document.RestoreState{
+		TabID:    savedTab.TabID,
 		Path:     savedTab.Path,
 		Text:     draftText,
 		Encoding: savedTab.Encoding,

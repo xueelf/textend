@@ -69,6 +69,8 @@ func (s FileStamp) matchesBuffer(buffer *editor.Buffer) bool {
 // Document 持有一个已打开标签的文件身份与编辑器状态。
 // Editor.Buffer 是正文，切换标签时沿用同一份状态。Untitled 的 Path 为空。
 type Document struct {
+	// TabID 在创建标签时分配，复用空白标签、另存和恢复会话时保持不变。
+	TabID       string
 	Path        string
 	DisplayName string
 	Editor      *editor.State

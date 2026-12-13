@@ -18,7 +18,7 @@ func TestStorePreservesPreviousDraftsOnWriteFailure(t *testing.T) {
 			return err
 		}
 	}
-	if err := store.Save(State{Tabs: []Tab{{WriteDraft: write("first original")}, {WriteDraft: write("second original")}}}); err != nil {
+	if err := store.Save(State{Tabs: []Tab{{TabID: "first", WriteDraft: write("first original")}, {TabID: "second", WriteDraft: write("second original")}}}); err != nil {
 		t.Fatal(err)
 	}
 	previous, err := store.Load()
@@ -26,8 +26,8 @@ func TestStorePreservesPreviousDraftsOnWriteFailure(t *testing.T) {
 		t.Fatalf("Load previous = (%v, %v)", previous, err)
 	}
 	retry := State{Tabs: []Tab{
-		{DraftID: previous.Tabs[0].DraftID, WriteDraft: write("first updated")},
-		{DraftID: previous.Tabs[1].DraftID, WriteDraft: func(io.Writer) error { return errors.New("draft failed") }},
+		{TabID: "first", DraftID: previous.Tabs[0].DraftID, WriteDraft: write("first updated")},
+		{TabID: "second", DraftID: previous.Tabs[1].DraftID, WriteDraft: func(io.Writer) error { return errors.New("draft failed") }},
 	}}
 	if err := store.Save(retry); err == nil {
 		t.Fatal("Save succeeded with a failed draft")
@@ -65,6 +65,7 @@ func TestStoreRoundTripDraftsAndClear(t *testing.T) {
 		Active: 1,
 		Tabs: []Tab{
 			{
+				TabID:    "draft",
 				Dirty:    true,
 				Encoding: "UTF-8",
 				WriteDraft: func(w io.Writer) error {
@@ -73,6 +74,7 @@ func TestStoreRoundTripDraftsAndClear(t *testing.T) {
 				},
 			},
 			{
+				TabID:      "file",
 				Path:       "/tmp/a.txt",
 				Encoding:   "UTF-8",
 				Selections: []Selection{{Anchor: 1, Head: 3}},
@@ -142,7 +144,7 @@ func TestStoreKeepsDraftOwnedByAnotherWriter(t *testing.T) {
 			resume := make(chan struct{})
 			result := make(chan error, 1)
 			go func() {
-				result <- writer.Save(State{Tabs: []Tab{{WriteDraft: func(w io.Writer) error {
+				result <- writer.Save(State{Tabs: []Tab{{TabID: "draft", WriteDraft: func(w io.Writer) error {
 					close(started)
 					<-resume
 					_, err := io.WriteString(w, "overlapping draft")
@@ -178,7 +180,7 @@ func TestClearPreservesDraftWhenIndexCannotBeRemoved(t *testing.T) {
 		t.Skip("需要 chmod 限制目录写入权限")
 	}
 	store := NewStore(t.TempDir())
-	if err := store.Save(State{Tabs: []Tab{{WriteDraft: func(w io.Writer) error {
+	if err := store.Save(State{Tabs: []Tab{{TabID: "draft", WriteDraft: func(w io.Writer) error {
 		_, err := io.WriteString(w, "unsaved")
 		return err
 	}}}}); err != nil {

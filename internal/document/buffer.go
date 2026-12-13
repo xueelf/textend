@@ -2,6 +2,7 @@ package document
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -63,9 +64,25 @@ func (d *Document) ReloadText(text string) {
 	replaceChangedLines(state.Buffer, text)
 	state.Buffer.MarkSaved()
 	d.IsMarkedDirty = false
-	state.SetSelections(selections...)
-	state.SetScrollY(scrollY)
-	state.SetScrollX(scrollX)
+	d.RestoreView(selections, scrollX, scrollY)
+}
+
+// RestoreView 在当前正文中恢复旧选区和滚动位置。正文变化后，旧字节偏移可能落在字符内部。
+func (d *Document) RestoreView(selections []editor.Selection, scrollX float32, scrollY float64) {
+	snapshot := d.Editor.Buffer.Snapshot()
+	runeStart := func(offset int) int {
+		offset = min(max(offset, 0), snapshot.Len())
+		for offset > 0 && offset < snapshot.Len() && !utf8.RuneStart(snapshot.Slice(offset, offset+1)[0]) {
+			offset--
+		}
+		return offset
+	}
+	for index, selection := range selections {
+		selections[index] = editor.Selection{Anchor: runeStart(selection.Anchor), Head: runeStart(selection.Head)}
+	}
+	d.Editor.SetSelections(selections...)
+	d.Editor.SetScrollY(scrollY)
+	d.Editor.SetScrollX(scrollX)
 }
 
 // replaceChangedLines 只替换有变化的连续行，首尾行的行尾变化与正文分开处理。

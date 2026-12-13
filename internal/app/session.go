@@ -186,7 +186,7 @@ func (a *App) prepareRestoreState(savedTab session.Tab, draftText string) (docum
 	return restored, nil
 }
 
-// applyRestoredState 恢复选区和滚动位置，偏移由 MyGo 裁剪。
+// applyRestoredState 将会话选区转换为编辑器选区并恢复视图。
 func applyRestoredState(doc *document.Document, savedTab session.Tab) {
 	selections := make([]editor.Selection, 0, len(savedTab.Selections))
 	for _, selection := range savedTab.Selections {
@@ -195,9 +195,7 @@ func applyRestoredState(doc *document.Document, savedTab session.Tab) {
 			Head:   selection.Head,
 		})
 	}
-	doc.Editor.SetSelections(selections...)
-	doc.Editor.SetScrollY(savedTab.ScrollY)
-	doc.Editor.SetScrollX(savedTab.ScrollX)
+	doc.RestoreView(selections, savedTab.ScrollX, savedTab.ScrollY)
 }
 
 // onBeforeQuit 在 MyGo 退出时完成会话处理，失败或取消时保留窗口。

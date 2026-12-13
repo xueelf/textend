@@ -320,3 +320,47 @@ func TestReadAccessLossKeepsDraftAndCanSaveAs(t *testing.T) {
 		t.Fatalf("saved copy = (%q, %v), want open draft", data, err)
 	}
 }
+
+// TestEditAfterDiskTextChanges 验证正文变化后沿用的旧光标不会切开 UTF-8 字符。
+func TestEditAfterDiskTextChanges(t *testing.T) {
+	for _, scenario := range []string{"reload", "restore"} {
+		t.Run(scenario, func(t *testing.T) {
+			application, _ := newTestApp(t)
+			path := filepath.Join(t.TempDir(), "note.txt")
+			if err := os.WriteFile(path, []byte("abc"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.openDocument(nil, path, "Open"); err != nil {
+				t.Fatal(err)
+			}
+			doc := application.documents.Active()
+			doc.Editor.Select(1, 1)
+			if scenario == "restore" {
+				if err := application.saveSession(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(path, []byte("中文"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "restore" {
+				restarted, _ := newTestApp(t)
+				restarted.sessionStore = application.sessionStore
+				if restored, err := restarted.restoreSession(); err != nil || !restored {
+					t.Fatalf("restoreSession = %v, %v", restored, err)
+				}
+				application = restarted
+			} else {
+				application.handleDiskChange(doc, doc.Path)
+			}
+			view := ui.NewTester(application.View, 900, 600)
+			t.Cleanup(view.Close)
+			view.Frame()
+			view.Type("X")
+			view.Key(ui.Cmd, ui.KeyS)
+			if data, err := os.ReadFile(path); err != nil || string(data) != "X中文" {
+				t.Fatalf("saved %q, %v, want X中文", data, err)
+			}
+		})
+	}
+}

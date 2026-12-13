@@ -307,3 +307,28 @@ func TestEOLAndEncodingPickers(t *testing.T) {
 		t.Errorf("doc.Encoding = %q, want GBK", doc.Encoding)
 	}
 }
+
+// TestPaletteExactLineEnding 验证回车采用完整名称，Tab 仍可选中同前缀的其他行尾。
+func TestPaletteExactLineEnding(t *testing.T) {
+	application, _ := newTestApp(t)
+	buffer := application.documents.Active().Editor.Buffer
+	buffer.Set("one\ntwo")
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tester.Type("line-ending CR")
+	tester.Key(0, ui.KeyEnter)
+	if got := document.BufferText(buffer); got != "one\rtwo" {
+		t.Fatalf("line-ending CR: got %q, want CR", got)
+	}
+
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tester.Type("line-ending cr")
+	tester.Key(0, ui.KeyTab)
+	tester.Key(0, ui.KeyTab)
+	tester.Key(0, ui.KeyEnter)
+	if got := document.BufferText(buffer); got != "one\r\ntwo" {
+		t.Fatalf("line-ending cr followed by two Tabs: got %q, want CRLF", got)
+	}
+}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -269,15 +270,17 @@ func (a *App) resolvePalette(query string, state paletteContext) paletteResoluti
 	return paletteResolution{Items: matchPaletteCells(cells, filter), Filter: filter}
 }
 
-// matchPaletteCells 依次列出名称前缀、名称子串和其它匹配，每组保留原始顺序。
+// matchPaletteCells 优先列出完整名称，再按前缀、子串和其他匹配分组，组内保留原序。
 func matchPaletteCells(cells []paletteCell, filter string) []paletteCell {
 	if filter == "" {
 		return cells
 	}
-	var prefixes, substrings, additionalMatches []paletteCell
+	var exact, prefixes, substrings, additionalMatches []paletteCell
 	for _, cell := range cells {
 		label := strings.ToLower(cell.Label)
 		switch {
+		case label == filter:
+			exact = append(exact, cell)
 		case strings.HasPrefix(label, filter):
 			prefixes = append(prefixes, cell)
 		case strings.Contains(label, filter):
@@ -286,7 +289,7 @@ func matchPaletteCells(cells []paletteCell, filter string) []paletteCell {
 			additionalMatches = append(additionalMatches, cell)
 		}
 	}
-	return append(append(prefixes, substrings...), additionalMatches...)
+	return slices.Concat(exact, prefixes, substrings, additionalMatches)
 }
 
 // runEditorCommand 在当前活动编辑器上执行内置命令（如 Find / FindReplace）。

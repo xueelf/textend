@@ -85,6 +85,13 @@ func New() *App {
 
 // Run 创建窗口并运行应用。
 func (a *App) Run() error {
+	// 先取得单实例锁，避免两个进程同时恢复和覆盖同一份会话。
+	// MyGo beta.10 在 Unix 上可能使用共享临时目录，锁文件无法打开时会无锁运行。
+	// 升级到包含以下修复的版本后，重新核对单实例锁的目录隔离。
+	// https://github.com/egoist/mygo/pull/2473
+	if !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
 	mygo.App.WhenReady(func() {
 		dataDir, settingsErr := mygo.App.Path(mygo.PathUserData)
 		if settingsErr != nil {
@@ -117,8 +124,15 @@ func (a *App) Run() error {
 			a.prepareStartup()
 		}
 		a.createWindow()
+		mygo.App.OnSecondInstance(func([]string, string) {
+			a.focusWindow()
+		})
 		if runtime.GOOS == "darwin" {
-			mygo.App.OnActivate(a.onActivate)
+			mygo.App.OnActivate(func(hasVisibleWindows bool) {
+				if !hasVisibleWindows || a.window == nil {
+					a.focusWindow()
+				}
+			})
 		}
 		if restoreErr != nil {
 			_ = a.showError(a.window, "Could not Restore Session",

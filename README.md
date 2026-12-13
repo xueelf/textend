@@ -65,6 +65,7 @@ Run `bun scripts/build.ts` to build a package for your current platform. Package
   - [x] Built-in theme switching
   - [ ] Custom themes
   - [x] Hot Exit session restore
+  - [ ] Multiple app instances
   - [x] Configuration file
   - [ ] Custom keyboard shortcuts
   - [ ] App icon

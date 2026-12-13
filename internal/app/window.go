@@ -29,19 +29,14 @@ func (a *App) createWindow() {
 	a.checkActiveFile()
 }
 
-// onActivate 在 macOS 点击 Dock 且没有可见窗口时重建窗口；窗口只是
-// 最小化时恢复它，不创建第二个。
-func (a *App) onActivate(hasVisibleWindows bool) {
+// focusWindow 在重复启动或点击 Dock 时聚焦原窗口。仅在窗口已关闭时重建。
+func (a *App) focusWindow() {
 	if a.window == nil {
 		a.createWindow()
-		return
+	} else {
+		a.window.Restore()
 	}
-	if !hasVisibleWindows {
-		if a.window.IsMinimized() {
-			a.window.Restore()
-		}
-		a.window.Show()
-	}
+	a.window.Focus()
 }
 
 // onWindowClosed 清除已关闭的窗口。继续运行时准备从 Dock 重开。

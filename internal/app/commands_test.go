@@ -241,8 +241,13 @@ func TestEOLAndEncodingPickers(t *testing.T) {
 	if text := document.BufferText(doc.Editor.Buffer); text != crlfText {
 		t.Fatalf("converted text = %q, want %q", text, crlfText)
 	}
-	if doc.Editor.Buffer.CanUndo() {
-		t.Errorf("EOL conversion should not enter undo history")
+	tt.Key(ui.Cmd, ui.KeyZ)
+	if text := document.BufferText(doc.Editor.Buffer); text != mixedText || doc.IsDirty() || !tt.HasExactText("Mixed") || doc.Editor.Buffer.CanUndo() {
+		t.Fatalf("undo line ending conversion: text=%q dirty=%v canUndo=%v, want original clean Mixed text after one undo", text, doc.IsDirty(), doc.Editor.Buffer.CanUndo())
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	if text := document.BufferText(doc.Editor.Buffer); text != crlfText || !doc.IsDirty() || !tt.HasExactText("CRLF") {
+		t.Fatalf("redo line ending conversion: text=%q dirty=%v, want CRLF text and dirty", text, doc.IsDirty())
 	}
 
 	// 打开编码选择器，检查它是否与状态项的左边缘对齐。

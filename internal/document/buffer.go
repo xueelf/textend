@@ -36,3 +36,21 @@ func LineEndingLabel(buffer *editor.Buffer) string {
 		return "LF"
 	}
 }
+
+// ConvertLineEndings 将所有换行符改为指定行尾，返回正文是否改变。
+func (d *Document) ConvertLineEndings(ending string) bool {
+	if d.Editor.ReadOnly {
+		return false
+	}
+	buffer := d.Editor.Buffer
+	if buffer.LineCount() < 2 || (!buffer.MixedLineEndings() && buffer.LineEnding() == ending) {
+		return false
+	}
+	// 编辑偏移按 LF 计算，替换文本携带目标行尾。撤销时由 MyGo 恢复每行原来的行尾。
+	snapshot := buffer.Snapshot()
+	buffer.EditWithLineEndings(editor.Edit{
+		End:  snapshot.Len(),
+		Text: strings.ReplaceAll(snapshot.String(), "\n", ending),
+	})
+	return true
+}

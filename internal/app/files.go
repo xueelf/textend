@@ -10,13 +10,9 @@ import (
 	"github.com/xueelf/textend/internal/document"
 )
 
-// applyLineEnding 转换文档行尾，并通知状态栏和标签刷新。
+// applyLineEnding 在行尾转换后刷新状态栏和标签。
 func (a *App) applyLineEnding(doc *document.Document, ending string) {
-	if doc != nil && !doc.Editor.ReadOnly {
-		// SetLineEnding 会统一行尾，但无法撤销到原有的混合行尾。
-		// 升级到支持 EditWithLineEndings 的版本后，改用可撤销的编辑。
-		// https://github.com/egoist/mygo/pull/2836
-		doc.Editor.Buffer.SetLineEnding(ending)
+	if doc != nil && doc.ConvertLineEndings(ending) {
 		a.invalidateWindow()
 	}
 }

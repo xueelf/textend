@@ -106,7 +106,7 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/ui/editor/mount.go#L188-L219
 	bufferVersion := ui.NewMemo(doc.Editor.Version)
 	isDirty := ui.NewMemo(func() bool {
-		// 保存、磁盘基线变化和 SetLineEnding 通过文档通知刷新。SetLineEnding 不改变正文版本。
+		// 保存或接受磁盘基线时正文版本可能不变，仍需刷新标签。
 		a.documentRevision.Get()
 		bufferVersion.Get()
 		return doc.IsDirty()

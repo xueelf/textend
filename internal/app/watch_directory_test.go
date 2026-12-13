@@ -8,6 +8,35 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// TestDocumentWatchReentry 验证启动监听期间再次打开并关闭同一文件不会重复注册或留下订阅。
+func TestDocumentWatchReentry(t *testing.T) {
+	application, _ := newTestApp(t)
+	filePath := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(filePath, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registrations, stops := 0, 0
+	application.watchFile = func(path string, _ func()) (func(), error) {
+		registrations++
+		if registrations == 1 {
+			// 模拟 MyGo 等待初始快照时分发的打开和关闭命令。
+			if err := application.openDocument(nil, path, "Could not Open"); err != nil {
+				t.Fatal(err)
+			}
+			if err := application.closeActiveTab(nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return func() { stops++ }, nil
+	}
+	if err := application.openDocument(nil, filePath, "Could not Open"); err != nil {
+		t.Fatal(err)
+	}
+	if registrations != 1 || stops != 1 || len(application.watchers) != 0 {
+		t.Fatalf("watch registrations=%d stops=%d active=%d, want 1 1 0", registrations, stops, len(application.watchers))
+	}
+}
+
 // TestRootWatchLossReregistersDocument 验证恢复订阅后仍接收原路径的变化。
 func TestRootWatchLossReregistersDocument(t *testing.T) {
 	application, _ := newTestApp(t)

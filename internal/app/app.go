@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -47,7 +46,6 @@ type App struct {
 	focusRevision    *ui.Signal[uint64]
 	overlaySignal    *ui.Signal[overlayKind]
 
-	watchMu          sync.Mutex
 	watchers         map[*document.Document]*watchEntry
 	directoryWatches map[string]*directoryWatch
 	watchFile        watchFunc

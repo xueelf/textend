@@ -19,6 +19,13 @@ type watchEntry struct {
 	stop     func()
 }
 
+// close 释放已启动的监听。启动期间被替换的订阅由注册方在返回时释放。
+func (entry *watchEntry) close() {
+	if entry != nil && entry.stop != nil {
+		entry.stop()
+	}
+}
+
 // diskVersion 是一次磁盘读取取得的正文和对应指纹。
 type diskVersion struct {
 	text  string
@@ -45,52 +52,37 @@ func (a *App) registerDocumentWatch(doc *document.Document, watchRoot string) {
 		return
 	}
 	path := doc.Path
-
-	a.watchMu.Lock()
 	previous := a.watchers[doc]
 	if previous != nil && previous.path == path {
-		a.watchMu.Unlock()
 		return
 	}
-	delete(a.watchers, doc)
-	watchFile := a.watchFile
-	a.watchMu.Unlock()
-
 	if watchRoot != "" {
 		defer a.handleDiskChange(doc, path)
 	}
-	entry := &watchEntry{document: doc, path: path}
-	var stop func()
-	var err error
-	if watchFile == nil {
-		stop, err = a.watchNativeFile(entry, watchRoot)
-	} else {
-		stop, err = watchFile(path, func() { a.handleDiskChange(doc, path) })
-	}
-	if previous != nil {
-		previous.stop()
-	}
-	if err != nil || stop == nil {
-		return
-	}
 
-	a.watchMu.Lock()
-	if doc.Path != path || !a.documents.Contains(doc) {
-		a.watchMu.Unlock()
-		stop()
+	// WatchFiles 等待初始快照时会分发主线程事件。先记录订阅，避免重入时重复启动。
+	entry := &watchEntry{document: doc, path: path}
+	a.watchers[doc] = entry
+	var err error
+	if a.watchFile == nil {
+		entry.stop, err = a.watchNativeFile(entry, watchRoot)
+	} else {
+		entry.stop, err = a.watchFile(path, func() { a.handleDiskChange(doc, path) })
+	}
+	previous.close()
+	if a.watchers[doc] != entry {
+		entry.close()
 		return
 	}
-	previous = a.watchers[doc]
-	entry.stop = stop
-	a.watchers[doc] = entry
-	a.watchMu.Unlock()
-	if previous != nil {
-		previous.stop()
+	if err != nil || entry.stop == nil || doc.Path != path || !a.documents.Contains(doc) {
+		a.unwatchDocument(doc)
+		return
 	}
 	if watchRoot != "" {
 		return
 	}
-	// MyGo 的初始快照不发送事件，补查读盘到注册监听之间发生的变化。
+	// MyGo 的初始快照不发送事件。这里只核对大小和修改时间，避免每次打开都读两遍全文。
+	// 保留这两项的改写可能暂时漏检，保存前仍会核对磁盘正文。
 	switch info, err := atomicfile.StatRegular(path); {
 	case err == nil && (doc.Missing || !doc.Stamp.SameTimeAndSize(info)),
 		isDiskFileMissing(err) && !doc.Missing,
@@ -101,28 +93,15 @@ func (a *App) registerDocumentWatch(doc *document.Document, watchRoot string) {
 
 // unwatchDocument 停止指定文档的文件监听。
 func (a *App) unwatchDocument(doc *document.Document) {
-	a.watchMu.Lock()
-	entry, ok := a.watchers[doc]
-	if ok {
-		delete(a.watchers, doc)
-	}
-	a.watchMu.Unlock()
-	if ok {
-		entry.stop()
-	}
+	entry := a.watchers[doc]
+	delete(a.watchers, doc)
+	entry.close()
 }
 
 // unwatchAllDocuments 停止全部打开文档的文件监听。
 func (a *App) unwatchAllDocuments() {
-	a.watchMu.Lock()
-	entries := make([]*watchEntry, 0, len(a.watchers))
-	for doc, entry := range a.watchers {
-		entries = append(entries, entry)
-		delete(a.watchers, doc)
-	}
-	a.watchMu.Unlock()
-	for _, entry := range entries {
-		entry.stop()
+	for doc := range a.watchers {
+		a.unwatchDocument(doc)
 	}
 }
 

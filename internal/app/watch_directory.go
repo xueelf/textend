@@ -15,6 +15,7 @@ import (
 )
 
 // directoryWatch 让同目录下的文件共享 MyGo 的快照和原生监听。
+// 订阅表只在主线程读写。后台 goroutine 只接收事件，再通过 RunOnMain 分发。
 type directoryWatch struct {
 	watcher       *mygo.FileWatcher
 	subscriptions map[*watchEntry]struct{}
@@ -25,11 +26,8 @@ func (a *App) watchNativeFile(subscription *watchEntry, watchRoot string) (func(
 	filePath := subscription.path
 	directory := filepath.Dir(filePath)
 	key := directory
-	a.watchMu.Lock()
 	watch := a.directoryWatches[key]
 	if watch == nil {
-		// WatchFiles 在主线程启动期间仍会处理事件，不能持有订阅锁。
-		a.watchMu.Unlock()
 		watcher, err := openDirectoryWatch(directory, "", watchRoot)
 		if errors.Is(err, mygo.ErrWatchLimit) {
 			// 目录超出 MyGo 的快照上限时仍监听旧路径的写入和删除。
@@ -39,7 +37,7 @@ func (a *App) watchNativeFile(subscription *watchEntry, watchRoot string) (func(
 		if err != nil {
 			return nil, err
 		}
-		a.watchMu.Lock()
+		// 等待快照期间，同目录的另一份文档可能已启动共享监听。
 		watch = a.directoryWatches[key]
 		if watch == nil {
 			watch = &directoryWatch{watcher: watcher, subscriptions: make(map[*watchEntry]struct{})}
@@ -50,10 +48,7 @@ func (a *App) watchNativeFile(subscription *watchEntry, watchRoot string) (func(
 		}
 	}
 	watch.subscriptions[subscription] = struct{}{}
-	a.watchMu.Unlock()
 	return func() {
-		a.watchMu.Lock()
-		defer a.watchMu.Unlock()
 		delete(watch.subscriptions, subscription)
 		if len(watch.subscriptions) == 0 && a.directoryWatches[key] == watch {
 			delete(a.directoryWatches, key)
@@ -114,9 +109,8 @@ func (a *App) receiveDirectoryEvents(key string, watch *directoryWatch) {
 			return
 		}
 		mygo.RunOnMain(func() {
-			a.watchMu.Lock()
+			// 处理磁盘冲突可能打开原生弹窗，只分发给本批事件到达时的订阅。
 			subscriptions := slices.Collect(maps.Keys(watch.subscriptions))
-			a.watchMu.Unlock()
 			for _, subscription := range subscriptions {
 				if watchedFileChanged(root, subscription.path, events) {
 					a.handleDiskChange(subscription.document, subscription.path)
@@ -128,24 +122,16 @@ func (a *App) receiveDirectoryEvents(key string, watch *directoryWatch) {
 
 // endDirectoryWatch 清除终止的订阅。根目录移走后从祖先继续监听同一路径。
 func (a *App) endDirectoryWatch(key string, watch *directoryWatch, watchRoot string, err error) {
-	a.watchMu.Lock()
 	if a.directoryWatches[key] != watch {
-		a.watchMu.Unlock()
 		return
 	}
 	delete(a.directoryWatches, key)
-	subscriptions := slices.Collect(maps.Keys(watch.subscriptions))
-	a.watchMu.Unlock()
-
-	for _, subscription := range subscriptions {
+	for subscription := range watch.subscriptions {
 		doc := subscription.document
-		a.watchMu.Lock()
 		if a.watchers[doc] != subscription {
-			a.watchMu.Unlock()
 			continue
 		}
 		delete(a.watchers, doc)
-		a.watchMu.Unlock()
 		// 祖先监听下的目录重建后也可能超限，重新注册会走现有的单文件回退。
 		if (watchRoot != "" || (errors.Is(err, mygo.ErrWatchLimit) && key != subscription.path)) &&
 			!a.isQuitting && doc.Path == subscription.path && a.documents.Contains(doc) {

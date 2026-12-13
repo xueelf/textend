@@ -11,6 +11,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// ErrNotRegularFile 表示目标是目录、管道等非普通文件。
+var ErrNotRegularFile = errors.New("not a regular file")
+
 // CheckAccess 检查普通文件能否读写。试打开时不创建或改动文件。
 func CheckAccess(path string) error {
 	info, err := os.Stat(path)

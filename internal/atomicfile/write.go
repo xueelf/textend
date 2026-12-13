@@ -3,6 +3,7 @@ package atomicfile
 
 import (
 	"crypto/rand"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -47,23 +48,30 @@ func writeFile(path string, exactMode *os.FileMode, write func(io.Writer) error)
 	return os.Rename(name, path)
 }
 
-// WriteBytes 保留已有文件的权限，新文件遵循系统的创建权限。
+// WriteBytes 写入已解析的目标路径，保留已有文件权限，新文件使用系统创建权限。
 func WriteBytes(path string, data []byte) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return WriteNewFileBytes(path, data)
-	}
-	mode := info.Mode().Perm()
-	return writeBytes(path, &mode, data)
+	return writeBytes(path, data, true)
 }
 
 // WriteNewFileBytes 按系统的新文件权限写入字节，原子替换目标。
 func WriteNewFileBytes(path string, data []byte) error {
-	return writeBytes(path, nil, data)
+	return writeBytes(path, data, false)
 }
 
-// writeBytes 用选定的权限执行原子写入。
-func writeBytes(path string, exactMode *os.FileMode, data []byte) error {
+// writeBytes 检查将被重命名覆盖的目录项本身，避免替换软链或管道。
+func writeBytes(path string, data []byte, preserveMode bool) error {
+	info, err := os.Lstat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if info != nil && !info.Mode().IsRegular() {
+		return &os.PathError{Op: "write", Path: path, Err: ErrNotRegularFile}
+	}
+	var exactMode *os.FileMode
+	if info != nil && preserveMode {
+		mode := info.Mode().Perm()
+		exactMode = &mode
+	}
 	return writeFile(path, exactMode, func(writer io.Writer) error {
 		_, err := writer.Write(data)
 		return err

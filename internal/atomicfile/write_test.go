@@ -10,6 +10,29 @@ import (
 	"testing"
 )
 
+// TestWriteBytesPreservesSpecialFiles 验证写入不会把管道或未解析的软链替换成普通文件。
+func TestWriteBytesPreservesSpecialFiles(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix named pipes")
+	}
+	directory := t.TempDir()
+	pipe := filepath.Join(directory, "pipe")
+	if err := exec.Command("mkfifo", pipe).Run(); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(directory, "link")
+	if err := os.Symlink(link, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{pipe, link} {
+		for _, write := range []func(string, []byte) error{WriteBytes, WriteNewFileBytes} {
+			if err := write(path, []byte("draft")); !errors.Is(err, ErrNotRegularFile) {
+				t.Fatalf("writing %q: %v, want ErrNotRegularFile", path, err)
+			}
+		}
+	}
+}
+
 func TestNewFileWritesUseSystemPermissions(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("checks Unix file creation permissions")

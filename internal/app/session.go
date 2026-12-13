@@ -154,10 +154,10 @@ func (a *App) prepareRestoreState(savedTab session.Tab, draftText string) (docum
 	}
 
 	var version diskVersion
-	info, err := statDiskFile(savedTab.Path)
-	if err == nil {
+	info, err := atomicfile.CheckAccess(savedTab.Path)
+	if info != nil {
 		// 外部写入可能保留大小和修改时间，恢复草稿时也要核对磁盘正文。
-		restored.AccessLocked = errors.Is(atomicfile.CheckAccess(savedTab.Path), os.ErrPermission)
+		restored.AccessLocked = errors.Is(err, os.ErrPermission)
 		version, err = a.readDiskVersionWithInfo(savedTab.Path, savedTab.Encoding, info)
 	}
 	if err != nil {

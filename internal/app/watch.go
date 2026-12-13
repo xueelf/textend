@@ -34,9 +34,6 @@ const (
 	diskCheckStopSave
 )
 
-// errNotRegularFile 表示旧路径仍存在，但指向的已不是普通文件。
-var errNotRegularFile = errors.New("not a regular file")
-
 // watchDocument 监听文档路径。另存为改变路径后，先建立新监听，再释放旧监听。
 func (a *App) watchDocument(doc *document.Document) {
 	a.registerDocumentWatch(doc, "")
@@ -94,7 +91,7 @@ func (a *App) registerDocumentWatch(doc *document.Document, watchRoot string) {
 		return
 	}
 	// MyGo 的初始快照不发送事件，补查读盘到注册监听之间发生的变化。
-	switch info, err := statDiskFile(path); {
+	switch info, err := atomicfile.StatRegular(path); {
 	case err == nil && (doc.Missing || !doc.Stamp.SameTimeAndSize(info)),
 		isDiskFileMissing(err) && !doc.Missing,
 		errors.Is(err, os.ErrPermission) && !doc.Editor.ReadOnly:
@@ -129,27 +126,15 @@ func (a *App) unwatchAllDocuments() {
 	}
 }
 
-// statDiskFile 检查标签关联的路径是否仍指向可读取的文件类型。
-func statDiskFile(path string) (os.FileInfo, error) {
-	info, err := os.Stat(path)
-	if err == nil && !info.Mode().IsRegular() {
-		return nil, &os.PathError{Op: "read", Path: path, Err: errNotRegularFile}
-	}
-	return info, err
-}
-
 // isDiskFileMissing 报告路径上是否已没有标签要读取的普通文件。
 func isDiskFileMissing(err error) bool {
-	return errors.Is(err, os.ErrNotExist) || errors.Is(err, errNotRegularFile)
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, atomicfile.ErrNotRegularFile)
 }
 
 // readDiskVersion 检查原文件仍能读写，再以文档当前编码解码正文。
 func (a *App) readDiskVersion(path, encodingID string) (diskVersion, error) {
-	info, err := statDiskFile(path)
+	info, err := atomicfile.CheckAccess(path)
 	if err != nil {
-		return diskVersion{}, err
-	}
-	if err := atomicfile.CheckAccess(path); errors.Is(err, os.ErrPermission) {
 		return diskVersion{}, err
 	}
 	return a.readDiskVersionWithInfo(path, encodingID, info)
@@ -309,11 +294,7 @@ func (a *App) checkActiveFile() {
 	// 等上游提供元数据事件后，在目录监听中订阅权限变化，由 handleDiskChange 确认权限。
 	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/watch.go#L21-L26
 	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/watch_test.go#L1412-L1430
-	_, err := statDiskFile(doc.Path)
-	if err == nil {
-		err = atomicfile.CheckAccess(doc.Path)
-	}
-	if err != nil {
+	if _, err := atomicfile.CheckAccess(doc.Path); err != nil {
 		a.applyDiskAccessFailure(doc, err)
 	} else if doc.Editor.ReadOnly || doc.Missing {
 		a.handleDiskChange(doc, doc.Path)

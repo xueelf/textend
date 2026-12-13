@@ -14,21 +14,39 @@ import (
 // ErrNotRegularFile 表示目标是目录、管道等非普通文件。
 var ErrNotRegularFile = errors.New("not a regular file")
 
-// CheckAccess 检查普通文件能否读写。试打开时不创建或改动文件。
-func CheckAccess(path string) error {
+// StatRegular 跟随软链检查目标，避免打开管道等特殊文件时阻塞。
+func StatRegular(path string) (os.FileInfo, error) {
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return err
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, &os.PathError{Op: "read", Path: path, Err: ErrNotRegularFile}
+	}
+	return info, err
+}
+
+// ReadRegular 读取普通文件，同时返回读盘前取得的文件信息。
+func ReadRegular(path string) ([]byte, os.FileInfo, error) {
+	info, err := StatRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := os.ReadFile(path)
+	return data, info, err
+}
+
+// CheckAccess 试打开普通文件，不创建或修改内容。读写受限时仍返回已取得的文件信息。
+func CheckAccess(path string) (os.FileInfo, error) {
+	info, err := StatRegular(path)
+	if err != nil {
+		return nil, err
 	}
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, syscall.EROFS) {
-		return fmt.Errorf("%w: %w", os.ErrPermission, err)
+		return info, fmt.Errorf("%w: %w", os.ErrPermission, err)
 	}
 	if err != nil {
-		return err
+		return info, err
 	}
-	_ = file.Close()
-	return nil
+	return info, file.Close()
 }
 
 // ResolveTarget 解析写入目标的绝对路径。新文件使用已解析的父目录。

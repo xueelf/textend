@@ -34,13 +34,13 @@ func (s *Service) Open(path string) (*Document, error) {
 	}
 	s.mu.RUnlock()
 
-	data, info, err := readDiskFile(canonical)
+	data, info, err := atomicfile.ReadRegular(canonical)
 	if err != nil {
 		return nil, fmt.Errorf("document: open %q: %w", path, err)
 	}
 	text, encodingID, hasBOM := decodeDocument(data)
 	stamp := NewFileStamp(info, text, hasBOM)
-	isAccessLocked := errors.Is(atomicfile.CheckAccess(canonical), os.ErrPermission)
+	_, accessErr := atomicfile.CheckAccess(canonical)
 
 	s.mu.Lock()
 	if doc := s.documentAtPathLocked(canonical); doc != nil {
@@ -62,7 +62,7 @@ func (s *Service) Open(path string) (*Document, error) {
 	}
 	s.setPathLocked(doc, canonical)
 	doc.setDiskBaseline(stamp, encodingID, hasBOM)
-	doc.SetAccessLocked(isAccessLocked)
+	doc.SetAccessLocked(errors.Is(accessErr, os.ErrPermission))
 	s.mu.Unlock()
 
 	s.notify()
@@ -88,7 +88,7 @@ func (s *Service) save(doc *Document, encodingID string, hasBOM, isExplicitConve
 	if doc.Editor.ReadOnly {
 		return fmt.Errorf("cannot save over %q: %w", doc.Path, ErrFileAccessDenied)
 	}
-	accessErr := atomicfile.CheckAccess(doc.Path)
+	_, accessErr := atomicfile.CheckAccess(doc.Path)
 	if errors.Is(accessErr, os.ErrPermission) {
 		return fmt.Errorf("%w: %w", ErrFileAccessDenied, accessErr)
 	}
@@ -159,8 +159,10 @@ func (s *Service) saveAs(doc *Document, path, encodingID string, hasBOM bool) (*
 	}
 	writeFile := atomicfile.WriteBytes
 	// 只对权限仍受限的原路径采用新文件权限。保存窗口打开期间权限可能已经恢复。
-	if canonical == doc.Path && errors.Is(atomicfile.CheckAccess(canonical), os.ErrPermission) {
-		writeFile = atomicfile.WriteNewFileBytes
+	if canonical == doc.Path {
+		if _, err := atomicfile.CheckAccess(canonical); errors.Is(err, os.ErrPermission) {
+			writeFile = atomicfile.WriteNewFileBytes
+		}
 	}
 	stamp, err := writeDocument(doc.Editor.Buffer, canonical, encodingID, hasBOM, writeFile)
 	if err != nil {
@@ -226,7 +228,7 @@ func (s *Service) ReopenWithEncoding(doc *Document, encodingID string) error {
 	if !ok {
 		return fmt.Errorf("document: unsupported encoding %q", encodingID)
 	}
-	data, statInfo, err := readDiskFile(doc.Path)
+	data, statInfo, err := atomicfile.ReadRegular(doc.Path)
 	if err != nil {
 		return fmt.Errorf("document: reopen %q: %w", doc.Path, err)
 	}
@@ -263,7 +265,7 @@ func (s *Service) DetectEncoding(doc *Document) error {
 	if doc.Editor.ReadOnly {
 		return fmt.Errorf("document: detect %q: %w", doc.Path, os.ErrPermission)
 	}
-	data, statInfo, err := readDiskFile(doc.Path)
+	data, statInfo, err := atomicfile.ReadRegular(doc.Path)
 	if err != nil {
 		return fmt.Errorf("document: detect %q: %w", doc.Path, err)
 	}
@@ -281,20 +283,4 @@ func canonicalPath(path string) (string, error) {
 		return resolved, nil
 	}
 	return "", fmt.Errorf("document: path %q: %w", path, err)
-}
-
-// readDiskFile 只读取普通文件，并返回正文和文件信息。
-func readDiskFile(path string) ([]byte, os.FileInfo, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("not a regular file")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	return data, info, nil
 }

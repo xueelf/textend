@@ -2,6 +2,7 @@
 package session
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/gob"
 	"errors"
@@ -75,17 +76,16 @@ func (s *Store) draftPath(id string) string {
 
 // Load 读取会话元数据索引；索引不存在时返回 nil, nil。
 func (s *Store) Load() (*State, error) {
-	f, err := os.Open(s.indexPath())
+	data, _, err := atomicfile.ReadRegular(s.indexPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("session: open index: %w", err)
+		return nil, fmt.Errorf("session: read index: %w", err)
 	}
-	defer f.Close()
 
 	var state State
-	if err := gob.NewDecoder(f).Decode(&state); err != nil {
+	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&state); err != nil {
 		return nil, fmt.Errorf("session: decode index: %w", err)
 	}
 	if state.Version != Version {
@@ -100,7 +100,7 @@ func (s *Store) ReadDraft(draftID string) (string, error) {
 	if draftID == "" {
 		return "", nil
 	}
-	data, err := os.ReadFile(s.draftPath(draftID))
+	data, _, err := atomicfile.ReadRegular(s.draftPath(draftID))
 	if err != nil {
 		return "", fmt.Errorf("session: read draft %q: %w", draftID, err)
 	}

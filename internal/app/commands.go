@@ -61,7 +61,6 @@ type paletteContext struct {
 	isSaveAsAvailable   bool
 	encoding            string
 	lineEnding          string
-	hasMixedLineEndings bool
 	themeID             string
 }
 
@@ -77,7 +76,7 @@ func (a *App) paletteContext() paletteContext {
 	if doc != nil {
 		state.hasEditableDocument = !doc.Editor.ReadOnly
 		state.isSaveAsAvailable = doc.CanSaveAs()
-		state.lineEnding, state.hasMixedLineEndings = document.LineEndingLabel(doc.Editor.Buffer)
+		state.lineEnding = document.LineEndingLabel(doc.Editor.Buffer)
 	}
 	return state
 }
@@ -117,12 +116,12 @@ func (a *App) encodingPaletteItems(current string, isSave bool) []paletteCell {
 }
 
 // eolPaletteItems 构造行尾参数候选，Mixed 状态下没有生效的目标项。
-func (a *App) eolPaletteItems(current string, isMixed bool) []paletteCell {
+func (a *App) eolPaletteItems(current string) []paletteCell {
 	items := make([]paletteCell, 0, len(eolOptions))
 	for _, option := range eolOptions {
 		items = append(items, paletteCell{
 			Label:    option.Label,
-			IsActive: !isMixed && option.Label == current,
+			IsActive: option.Label == current,
 			Run: func(*mygo.Window) error {
 				a.applyLineEnding(a.documents.Active(), option.Ending)
 				return nil
@@ -134,10 +133,6 @@ func (a *App) eolPaletteItems(current string, isMixed bool) []paletteCell {
 
 // commandSpecs 返回按字母顺序排列的命令定义。
 func (a *App) commandSpecs(state paletteContext) []commandSpec {
-	eolDoc := "Convert line endings of the active buffer."
-	if state.hasDocument {
-		eolDoc = fmt.Sprintf("Convert line endings of the active buffer (current: %s).", state.lineEnding)
-	}
 	return []commandSpec{
 		{
 			Name:      "close-all",
@@ -181,9 +176,9 @@ func (a *App) commandSpecs(state paletteContext) []commandSpec {
 		},
 		{
 			Name:      "line-ending",
-			Doc:       eolDoc,
+			Doc:       fmt.Sprintf("Convert line endings of the active buffer (current: %s).", state.lineEnding),
 			IsEnabled: state.hasEditableDocument,
-			Args:      func() []paletteCell { return a.eolPaletteItems(state.lineEnding, state.hasMixedLineEndings) },
+			Args:      func() []paletteCell { return a.eolPaletteItems(state.lineEnding) },
 		},
 		{
 			Name:      "new-file",

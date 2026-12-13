@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"os"
-	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -138,19 +137,6 @@ func (d *Document) CanSaveAs() bool {
 // HasFileContents 报告标签是否有读取过的正文或未保存的编辑，包含确实为空的正文。
 func (d *Document) HasFileContents() bool {
 	return d.Stamp.Hash != ([32]byte{}) || d.IsDirty()
-}
-
-// BufferText 导出缓冲区的完整文本，保留每行原有的行尾。
-func BufferText(buffer *editor.Buffer) string {
-	if buffer == nil {
-		return ""
-	}
-	snapshot := buffer.Snapshot()
-	var text strings.Builder
-	// 快照按 LF 计算长度，为每个可能的 CRLF 预留一个额外字节。
-	text.Grow(snapshot.Len() + snapshot.LineCount() - 1)
-	_, _ = snapshot.WriteTo(&text)
-	return text.String()
 }
 
 // IsDirty 判断文档是否有未保存的修改。

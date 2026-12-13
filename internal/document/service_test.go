@@ -211,8 +211,8 @@ func TestEncodingAndLineEndingsPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if label, isMixed := LineEndingLabel(doc.Editor.Buffer); label != "Mixed" || !isMixed {
-		t.Errorf("LineEndingLabel(mixed) = (%q, %v), want (\"Mixed\", true)", label, isMixed)
+	if label := LineEndingLabel(doc.Editor.Buffer); label != "Mixed" {
+		t.Errorf("LineEndingLabel(mixed) = %q, want Mixed", label)
 	}
 	if err := s.Save(doc); err != nil {
 		t.Fatal(err)

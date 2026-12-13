@@ -60,10 +60,10 @@ func (a *App) attachPicker(anchor ui.Element, label string, width int, build fun
 // renderEOLPicker 绘制无内边距的行尾选择器。
 func (a *App) renderEOLPicker(anchor ui.Element) {
 	doc := a.documents.Active()
-	currentLabel, isMixed := document.LineEndingLabel(doc.Editor.Buffer)
+	currentLabel := document.LineEndingLabel(doc.Editor.Buffer)
 	initial := 0
 	for index, option := range eolOptions {
-		if !isMixed && option.Label == currentLabel {
+		if option.Label == currentLabel {
 			initial = index
 			break
 		}
@@ -84,7 +84,7 @@ func (a *App) renderEOLPicker(anchor ui.Element) {
 			apply(selected.Peek())
 		}).Children(func() {
 			for index, option := range eolOptions {
-				pickerRow(option.Label, option.Description, !isMixed && option.Label == currentLabel,
+				pickerRow(option.Label, option.Description, option.Label == currentLabel,
 					func() bool { return selected.Get() == index }, func() { apply(index) })
 			}
 		})

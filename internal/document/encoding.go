@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/japanese"
@@ -99,24 +98,6 @@ func EncodingLabel(doc *Document) string {
 		return "UTF-8 BOM"
 	}
 	return doc.Encoding
-}
-
-// LineEndingLabel 返回缓冲区的行尾摘要及是否为 Mixed。
-func LineEndingLabel(buf *editor.Buffer) (label string, isMixed bool) {
-	if buf == nil {
-		return "LF", false
-	}
-	if buf.MixedLineEndings() {
-		return "Mixed", true
-	}
-	switch buf.LineEnding() {
-	case "\r\n":
-		return "CRLF", false
-	case "\r":
-		return "CR", false
-	default:
-		return "LF", false
-	}
 }
 
 // decodeDocument 自动检测 BOM、UTF-8 或 UTF-16；其余非 UTF-8 字节按

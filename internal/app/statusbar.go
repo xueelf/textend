@@ -47,20 +47,19 @@ func (a *App) statusItems() {
 		a.documentRevision.Get()
 		return document.EncodingLabel(a.documents.Active())
 	}
-	eol := ui.NewMemo(func() eolStatus {
+	eol := ui.NewMemo(func() string {
 		a.documentRevision.Get()
 		doc := a.documents.Active()
 		if doc == nil {
-			return eolStatus{}
+			return ""
 		}
 		doc.Editor.Version()
-		label, isMixed := document.LineEndingLabel(doc.Editor.Buffer)
-		return eolStatus{Label: label, IsMixed: isMixed}
+		return document.LineEndingLabel(doc.Editor.Buffer)
 	})
 	encodingAnchor := statusActionItem(encoding, func() bool { return false },
 		func() bool { return a.overlaySignal.Get() == overlayEncoding },
 		func() { a.toggleStatusPicker(overlayEncoding) })
-	eolAnchor := statusActionItem(func() string { return eol.Get().Label }, func() bool { return eol.Get().IsMixed },
+	eolAnchor := statusActionItem(eol.Get, func() bool { return eol.Get() == "Mixed" },
 		func() bool { return a.overlaySignal.Get() == overlayEOL },
 		func() { a.toggleStatusPicker(overlayEOL) })
 
@@ -69,12 +68,6 @@ func (a *App) statusItems() {
 
 	statusStaticItem(fmt.Sprintf("Spaces: %d", defaultTabSize))
 	statusStaticItem("Plain Text")
-}
-
-// eolStatus 汇总状态栏行尾文本和 Mixed 强调色。
-type eolStatus struct {
-	Label   string
-	IsMixed bool
 }
 
 // statusStaticItem 绘制静态不可点击的状态栏项。

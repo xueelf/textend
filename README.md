@@ -1,8 +1,8 @@
 # Textend
 
-Textend is a lightweight text editor written in [Go](https://go.dev/) and built with [MyGo](https://github.com/egoist/mygo).
-
 Read this in other languages: English | [中文](./README.zh.md)
+
+Textend is a lightweight text editor written in [Go](https://go.dev/) and built with [MyGo](https://github.com/egoist/mygo).
 
 ## Introduction
 
@@ -39,15 +39,41 @@ open /Applications/Textend.app
 
 Linux requires GTK 4.14 or later. Extract the `.tar.gz` archive and run `./textend` from the extracted directory.
 
-## Development and packaging
+## Getting started
 
-With Go 1.27.4 or later, run the following command from the repository root to start the app in development mode.
+`Mod` is `Cmd` on macOS and `Ctrl` on Windows and Linux.
+
+- `Mod+O` opens a file.
+- `Mod+S` saves the current file.
+- `Mod+,` opens the settings file.
+- `Mod+Shift+P` opens the command palette.
+
+## Development and Build
+
+- [Go](https://go.dev/) 1.27.4+
+- [Bun](https://bun.com/) 1.4.4+ (only required for builds)
+
+### Local development
 
 ```sh
 go tool mygo dev
 ```
 
-Run `bun scripts/build.ts` to build a package for your current platform. Packages are written to `build/<os>-<arch>/`.
+### Build
+
+```sh
+bun scripts/build.ts
+```
+
+By default, the script builds Textend for your platform and writes the output to `build/<os>-<arch>/`.
+
+You can specify a target platform, such as Windows x64.
+
+```sh
+bun scripts/build.ts windows/amd64
+```
+
+Creating a `.dmg` requires macOS. Building a Windows installer on macOS or Linux requires [NSIS](https://nsis.sourceforge.io/).
 
 ## Roadmap
 

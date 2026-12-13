@@ -1,8 +1,8 @@
 # Textend
 
-Textend 是一款用 [Go](https://go.dev/) 编写、基于 [MyGo](https://github.com/egoist/mygo) 构建的轻量级文本编辑器。
-
 使用其他语言阅读：[English](./README.md) | 中文
+
+Textend 是一款用 [Go](https://go.dev/) 编写、基于 [MyGo](https://github.com/egoist/mygo) 构建的轻量级文本编辑器。
 
 ## 介绍
 
@@ -39,17 +39,43 @@ open /Applications/Textend.app
 
 需要 GTK 4.14 或更高版本。解压 `.tar.gz` 后，在解压目录运行 `./textend`。
 
-## 开发与打包
+## 快速上手
 
-需要 Go 1.27.4 或更高版本。在仓库根目录运行以下命令启动开发版。
+`Mod` 在 macOS 上表示 `Cmd`，在 Windows 和 Linux 上表示 `Ctrl`。
+
+- `Mod+O` 打开文件。
+- `Mod+S` 保存文件。
+- `Mod+,` 打开配置文件。
+- `Mod+Shift+P` 打开命令面板。
+
+## 开发与构建
+
+- [Go](https://go.dev/) 1.27.4+
+- [Bun](https://bun.com/) 1.4.4+（仅构建时需要）
+
+### 本地开发
 
 ```sh
 go tool mygo dev
 ```
 
-运行 `bun scripts/build.ts` 为当前平台打包，生成的文件位于 `build/<os>-<arch>/`。
+### 构建
 
-## 待办
+```sh
+bun scripts/build.ts
+```
+
+默认构建当前平台的应用，产物位于 `build/<os>-<arch>/`。
+
+指定目标平台（以 Windows x64 为例）
+
+```sh
+bun scripts/build.ts windows/amd64
+```
+
+生成 `.dmg` 需要 macOS。交叉构建 Windows 安装程序需要 [NSIS](https://nsis.sourceforge.io/)。
+
+## 路线图
 
 - [x] 标签栏
   - [x] 标签页右键菜单

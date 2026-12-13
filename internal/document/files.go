@@ -195,7 +195,7 @@ func (s *Service) setPathLocked(doc *Document, path string) {
 // writeDocument 使用同一份包含逐行行尾的正文写盘并计算基线。
 // Big5、CP932 有些字符对应多种字节写法。编辑后保存会重新编码全文，未改字符的字节写法也可能改变。
 // 等 MyGo 公开实际编辑和撤销范围后，才能识别未改部分并保留其原始字节。
-// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/editor/buffer.go#L760-L785
+// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/ui/editor/buffer.go#L856-L881
 func writeDocument(buffer *editor.Buffer, path, encodingID string, hasBOM bool, writeFile func(string, []byte) error) (FileStamp, error) {
 	snapshot := buffer.Snapshot()
 	var text bytes.Buffer

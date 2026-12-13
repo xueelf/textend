@@ -86,9 +86,8 @@ func New() *App {
 // Run 创建窗口并运行应用。
 func (a *App) Run() error {
 	// 先取得单实例锁，避免两个进程同时恢复和覆盖同一份会话。
-	// MyGo beta.10 在 Unix 上可能使用共享临时目录，锁文件无法打开时会无锁运行。
-	// 升级到包含以下修复的版本后，重新核对单实例锁的目录隔离。
-	// https://github.com/egoist/mygo/pull/2473
+	// MyGo 无法创建私有目录或打开锁文件时仍会启动。等上游公开失败状态后再区分处理。
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/single_instance.go#L103-L134
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}

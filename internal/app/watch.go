@@ -307,8 +307,8 @@ func (a *App) checkActiveFile() {
 	// MyGo 的 WatchFiles 不报告纯权限变化，例如单独执行 chmod。
 	// 持续聚焦时，单独改权限不会即时刷新。切回窗口、切换标签或保存时会主动检查读写权限。
 	// 等上游提供元数据事件后，在目录监听中订阅权限变化，由 handleDiskChange 确认权限。
-	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/watch.go#L20-L24
-	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/watch_test.go#L1413
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/watch.go#L21-L26
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/watch_test.go#L1412-L1430
 	_, err := statDiskFile(doc.Path)
 	if err == nil {
 		err = atomicfile.CheckAccess(doc.Path)

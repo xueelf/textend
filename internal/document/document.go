@@ -123,7 +123,8 @@ func (d *Document) SetAccessLocked(isAccessLocked bool) {
 	}
 	// MyGo ReadOnly 只禁止修改正文，聚焦时光标仍可移动并闪烁。
 	// 等上游支持后，保留锁定前的选区，并在原位置显示常亮光标。键盘和鼠标都不能移动它。
-	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/editor/mount.go#L997-L1025
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/ui/editor/state.go#L54-L55
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/ui/editor/mount.go#L1003-L1029
 	d.Editor.ReadOnly = isAccessLocked
 	d.HasPendingFileReadWarning = isAccessLocked
 	d.Editor.Refresh()

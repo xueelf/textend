@@ -214,7 +214,7 @@ func (a *App) prepareQuit(isSessionEnding bool) bool {
 	}
 	if isSessionEnding {
 		// MyGo 在 Windows 上直接同意 WM_QUERYENDSESSION，直到 WM_ENDSESSION 才通知应用。
-		// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/internal/windows/app.go#L477-L483
+		// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/internal/windows/app.go#L490-L496
 		// Win32 允许在征询阶段立即返回 FALSE。Notepad++ 在首次收到普通关机征询时，
 		// 若会话快照已关闭且有未保存改动，会返回 FALSE，再异步询问用户。
 		// https://learn.microsoft.com/en-us/windows/win32/shutdown/wm-queryendsession

@@ -103,7 +103,7 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 		}
 	}
 	// State.Version 也会在选区变化时通知，按返回的正文版本过滤这些通知。
-	// https://github.com/egoist/mygo/blob/v1.0.0-beta.10/ui/editor/mount.go#L188-L219
+	// https://github.com/egoist/mygo/blob/beea32641a893b65b0b4091575ce8a3039fbfae2/ui/editor/mount.go#L188-L219
 	bufferVersion := ui.NewMemo(doc.Editor.Version)
 	isDirty := ui.NewMemo(func() bool {
 		// 保存、磁盘基线变化和 SetLineEnding 通过文档通知刷新。SetLineEnding 不改变正文版本。

@@ -8,9 +8,12 @@ func TestVariantsAndFallback(t *testing.T) {
 		t.Fatalf("len(Variants()) = %d, want 3", len(all))
 	}
 	for _, id := range []string{"ayu-light", "ayu-dark", "ayu-mirage"} {
-		v := ByID(id)
-		if v.ID != id || v.UI == nil || v.Editor == nil {
-			t.Errorf("ByID(%q) = %+v", id, v)
+		variant := ByID(id)
+		if variant.ID != id || variant.UI == nil || variant.Editor == nil {
+			t.Fatalf("ByID(%q) = %+v", id, variant)
+		}
+		if variant.Editor.GutterBorder != variant.UI.Border {
+			t.Errorf("%s gutter border does not match the window border", id)
 		}
 	}
 	if fallback := ByID("unknown"); fallback.ID != DefaultID {

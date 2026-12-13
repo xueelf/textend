@@ -55,6 +55,7 @@ func ByID(id string) Variant {
 func ayuVariant(id string, appearance mygo.ThemeSource, base *ui.Theme, activeLineNumber style.Color, activeLineOpacity float32) Variant {
 	base.Focus = base.Accent.Alpha(0.55)
 	editorTheme := editor.DefaultTheme(base)
+	editorTheme.GutterBorder = base.Border
 	editorTheme.LineNumber = base.TextMuted
 	editorTheme.ActiveLineNumber = activeLineNumber
 	editorTheme.ActiveLine = base.Selection.Alpha(activeLineOpacity)

@@ -64,22 +64,6 @@ func (a *App) mountEditor(state *editor.State) {
 			view.Focus(ui.FocusOptions{PreventScroll: true})
 		}
 	})
-
-	gutterWidth := ui.NewMemo(func() float32 {
-		a.documentRevision.Get()
-		state.Version()
-		return editorGutterWidth(state)
-	})
-	ui.Show(func() bool { return gutterWidth.Get() > 0 }, func() {
-		ui.Box().Style(
-			style.Position(style.Absolute),
-			style.Left(func() float32 { return gutterWidth.Get() }),
-			style.Top(0),
-			style.Bottom(0),
-			style.Width(1),
-			style.Background(style.Palette.Border),
-		).PassThrough(true)
-	})
 }
 
 // requestEditorFocus 在新建标签或关闭浮层后把焦点交回活动编辑器。

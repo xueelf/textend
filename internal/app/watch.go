@@ -309,20 +309,14 @@ func (a *App) showFileAccessWarning(win *mygo.Window, doc *document.Document) (b
 
 // acceptDiskChange 接受磁盘基线和 BOM，按选择重载正文或保留草稿。
 func (a *App) acceptDiskChange(doc *document.Document, diskText string, diskStamp document.FileStamp, choice diskChangeChoice) {
-	doc.SyncDiskStamp(diskStamp)
-	doc.DiskChangePending = false
-
 	switch choice {
 	case diskChangeReload:
-		selections := doc.Editor.Selections()
-		scrollY := doc.Editor.ScrollY()
-		// Reset 能保留逐行行尾，但会清空撤销历史。普通编辑会沿用旧行尾。
-		// 升级到支持 EditWithLineEndings 的版本后，让重载可撤销并保留此前历史。
-		// https://github.com/egoist/mygo/pull/2836
-		doc.Editor.Buffer.Reset(diskText)
-		doc.IsMarkedDirty = false
-		doc.Editor.SetSelections(selections...)
-		doc.Editor.SetScrollY(scrollY)
+		// 更新磁盘基线前区分真实空文件与空占位。首次读到正文时，空占位不进入撤销历史。
+		if doc.HasFileContents() {
+			doc.ReloadText(diskText)
+		} else {
+			doc.Editor.Buffer.Reset(diskText)
+		}
 	case diskChangeAlreadyMatched, diskChangeKeepChanges:
 		// 系统确认框等待期间，正文可能已变。
 		doc.IsMarkedDirty = choice == diskChangeKeepChanges && document.BufferText(doc.Editor.Buffer) != diskText
@@ -330,6 +324,8 @@ func (a *App) acceptDiskChange(doc *document.Document, diskText string, diskStam
 			doc.Editor.Buffer.MarkSaved()
 		}
 	}
+	doc.SyncDiskStamp(diskStamp)
+	doc.DiskChangePending = false
 	if !doc.IsMarkedDirty {
 		a.onDocumentSynced(doc)
 	}

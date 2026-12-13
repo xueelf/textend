@@ -39,7 +39,8 @@ func TestExternalFileChangesAndMissingState(t *testing.T) {
 
 	dir := t.TempDir()
 	rawPath := filepath.Join(dir, "draft.txt")
-	if err := os.WriteFile(rawPath, []byte("saved\r\nline\rtext"), 0o644); err != nil {
+	const originalText = "saved\r\nline\rtext"
+	if err := os.WriteFile(rawPath, []byte(originalText), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	d.openPath = rawPath
@@ -72,6 +73,13 @@ func TestExternalFileChangesAndMissingState(t *testing.T) {
 	if targetTab.IsDirty() || d.diskChangePrompts != 0 {
 		t.Errorf("clean reload: dirty=%v prompts=%d", targetTab.IsDirty(), d.diskChangePrompts)
 	}
+	buffer := targetTab.Editor.Buffer
+	if !buffer.Undo() || document.BufferText(buffer) != originalText || !targetTab.IsDirty() {
+		t.Fatal("undo must restore the original line endings as unsaved changes")
+	}
+	if !buffer.Redo() || document.BufferText(buffer) != updatedDiskText || targetTab.IsDirty() {
+		t.Fatal("redo must restore the clean disk version")
+	}
 
 	// 2. 磁盘和编辑器都有修改时，选择 Keep Changes 保留本地文本并把 Stamp 更新为新磁盘内容。
 	a.windowHasFocus = func() bool { return true }
@@ -99,7 +107,7 @@ func TestExternalFileChangesAndMissingState(t *testing.T) {
 		t.Errorf("matching disk text should converge silently: prompts=%d dirty=%v", d.diskChangePrompts, targetTab.IsDirty())
 	}
 
-	// 4. 磁盘和编辑器都有修改时，选择 Reload 丢弃本地修改并加载磁盘内容。
+	// 4. 磁盘和编辑器都有修改时，手动重载后仍能撤销到本地草稿及更早的版本。
 	targetTab.Editor.Buffer.Set("unsaved edit")
 	d.diskChangeChoices = []diskChangeChoice{diskChangeReload}
 	if err := os.WriteFile(canonicalPath, []byte("reloaded disk"), 0o644); err != nil {
@@ -108,6 +116,14 @@ func TestExternalFileChangesAndMissingState(t *testing.T) {
 	hub.notify(t, canonicalPath)
 	if d.diskChangePrompts != 2 || targetTab.IsDirty() || targetTab.Editor.Buffer.String() != "reloaded disk" {
 		t.Errorf("after Reload: prompts=%d dirty=%v text=%q", d.diskChangePrompts, targetTab.IsDirty(), targetTab.Editor.Buffer.String())
+	}
+	for _, want := range []string{"unsaved edit", "local draft"} {
+		if !buffer.Undo() || buffer.String() != want || !targetTab.IsDirty() {
+			t.Fatalf("after undo: got %q, want unsaved %q", buffer.String(), want)
+		}
+	}
+	if !buffer.Redo() || !buffer.Redo() || buffer.String() != "reloaded disk" || targetTab.IsDirty() {
+		t.Fatal("redo must return to the reloaded disk version")
 	}
 
 	// 5. 文件仍存在但无读取权限时锁定编辑，文件名不标为缺失。

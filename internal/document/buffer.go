@@ -54,3 +54,62 @@ func (d *Document) ConvertLineEndings(ending string) bool {
 	})
 	return true
 }
+
+// ReloadText 将磁盘正文记为一步可撤销的编辑，保留选区和滚动位置。
+func (d *Document) ReloadText(text string) {
+	state := d.Editor
+	selections := state.Selections()
+	scrollX, scrollY := state.ScrollX(), state.ScrollY()
+	replaceChangedLines(state.Buffer, text)
+	state.Buffer.MarkSaved()
+	d.IsMarkedDirty = false
+	state.SetSelections(selections...)
+	state.SetScrollY(scrollY)
+	state.SetScrollX(scrollX)
+}
+
+// replaceChangedLines 只替换有变化的连续行，首尾行的行尾变化与正文分开处理。
+func replaceChangedLines(buffer *editor.Buffer, diskText string) {
+	// 缓冲区偏移按 LF 计算，磁盘偏移保留实际行尾。只比较完整行，避免截断 CRLF。
+	text := buffer.String()
+	start, diskStart := 0, 0
+	for {
+		line, _, hasBreak := strings.Cut(text[start:], "\n")
+		if !hasBreak || !strings.HasPrefix(diskText[diskStart:], line) {
+			break
+		}
+		next := diskStart + len(line)
+		if next == len(diskText) || diskText[next] != '\r' && diskText[next] != '\n' {
+			break
+		}
+		start += len(line) + 1
+		diskStart = next + 1
+		if strings.HasPrefix(diskText[next:], "\r\n") {
+			diskStart++
+		}
+	}
+
+	end, diskEnd := len(text), len(diskText)
+	for end > start && diskEnd > diskStart {
+		line, endingSize := lastLine(text[start:end])
+		diskLine, diskEndingSize := lastLine(diskText[diskStart:diskEnd])
+		if line != diskLine || (endingSize == 0) != (diskEndingSize == 0) {
+			break
+		}
+		end -= len(line) + endingSize
+		diskEnd -= len(diskLine) + diskEndingSize
+	}
+
+	// 首尾行只有行尾可能变化，单独提交使 MyGo 保留这些行上的查找范围。
+	buffer.EditWithLineEndings(
+		editor.Edit{Start: 0, End: start, Text: diskText[:diskStart]},
+		editor.Edit{Start: start, End: end, Text: diskText[diskStart:diskEnd]},
+		editor.Edit{Start: end, End: len(text), Text: diskText[diskEnd:]},
+	)
+}
+
+// lastLine 返回最后一行的正文和行尾占用的字节数。
+func lastLine(text string) (line string, endingSize int) {
+	body := strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r")
+	return body[strings.LastIndexAny(body, "\r\n")+1:], len(text) - len(body)
+}

@@ -88,8 +88,18 @@ func TestSessionRestoreKeepsEncodingOfCleanEmptyFile(t *testing.T) {
 	if ok, err := restored.restoreSession(); err != nil || !ok {
 		t.Fatalf("restoreSession = (%v, %v), want (true, nil)", ok, err)
 	}
-	if got := restored.documents.Active(); got.Encoding != "UTF-16 LE" || got.IsDirty() || got.Editor.Buffer.Len() != 0 {
-		t.Errorf("restored file: encoding = %q, dirty = %v, length = %d", got.Encoding, got.IsDirty(), got.Editor.Buffer.Len())
+	active := restored.documents.Active()
+	buffer := active.Editor.Buffer
+	if active.Encoding != "UTF-16 LE" || active.IsDirty() || buffer.Len() != 0 {
+		t.Errorf("restored file: encoding = %q, dirty = %v, length = %d", active.Encoding, active.IsDirty(), buffer.Len())
+	}
+	// 已成功读过的空文件有真实正文，外部写入后可以撤销回空白。
+	if err := os.WriteFile(path, []byte{'A', 0}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restored.handleDiskChange(active, active.Path)
+	if buffer.String() != "A" || !buffer.Undo() || buffer.Len() != 0 || !active.IsDirty() {
+		t.Fatal("undo should restore the original empty file as an unsaved change")
 	}
 }
 
@@ -284,6 +294,9 @@ func TestSessionRestoreClearsMissingTabWhenFileReappears(t *testing.T) {
 	restoredView.Frame()
 	if doc.Missing || doc.IsDirty() || doc.Editor.Buffer.String() != text {
 		t.Errorf("reappeared file: missing = %v, dirty = %v, text = %q", doc.Missing, doc.IsDirty(), doc.Editor.Buffer.String())
+	}
+	if doc.Editor.Buffer.CanUndo() {
+		t.Error("first load should not add the missing file's placeholder to undo history")
 	}
 	if !bytes.Equal(labelPixels(restoredView), beforeDeletion) {
 		t.Error("tab label still shows a strikethrough after the file reappeared")
@@ -709,6 +722,9 @@ func TestSessionRestoresLockedContents(t *testing.T) {
 			}
 			if locked.Editor.ReadOnly || locked.HasPendingFileReadWarning || locked.Editor.Buffer.String() != wantText || locked.IsDirty() != test.isDirty || dialogs.diskChangePrompts != 0 {
 				t.Fatalf("readable document: text=%q, dirty=%v, locked=%v, disk prompts=%d", locked.Editor.Buffer.String(), locked.IsDirty(), locked.Editor.ReadOnly, dialogs.diskChangePrompts)
+			}
+			if !hasContents && locked.Editor.Buffer.CanUndo() {
+				t.Error("first load should not add the unreadable file's placeholder to undo history")
 			}
 		})
 	}

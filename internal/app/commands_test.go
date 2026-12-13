@@ -125,6 +125,33 @@ func TestPaletteThemeSwitchAndDirtySettingsSync(t *testing.T) {
 	}
 }
 
+// TestPaletteClickKeepsTypingInQuery 验证点击面板空白处或命令后，键盘输入仍用于筛选。
+func TestPaletteClickKeepsTypingInQuery(t *testing.T) {
+	application, _ := newTestApp(t)
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tester.Type("theme")
+	panel, ok := tester.Find("Command palette")
+	if !ok {
+		t.Fatal("missing command palette")
+	}
+	// 分别点击命令说明和候选栏的右侧留白。
+	for _, y := range []float32{panel.Y + 5, panel.Y + panel.H - statusBarHeight - tabRowHeight/2} {
+		tester.ClickAt(ui.Point{X: panel.X + panel.W - 8, Y: y})
+		if !tester.Focused("Command palette query") {
+			t.Errorf("lost command input after clicking inside the palette at y=%g", y)
+		}
+	}
+	if err := tester.Click("theme"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Type("ayu-d")
+	if !tester.HasExactText("ayu-dark") || tester.HasExactText("ayu-light") || application.documents.Active().Editor.Buffer.Len() != 0 {
+		t.Fatal("typing after a click should filter theme candidates without editing the document")
+	}
+}
+
 // TestPaletteReplacesEncodingPicker 验证同一快捷键可以从编码选择器切换到命令面板，再关闭面板。
 func TestPaletteReplacesEncodingPicker(t *testing.T) {
 	application, _ := newTestApp(t)

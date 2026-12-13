@@ -108,7 +108,8 @@ func (a *App) renderPalette() {
 		return true
 	}
 
-	ui.Column().
+	// 面板空白区接收点击，防止点击穿透到正文，同时让输入框保留焦点。
+	ui.Column().TabStop(false).KeepFocus().
 		Role(ui.RoleDialog).
 		Label("Command palette").
 		OnPressOutside(a.closeOverlay).

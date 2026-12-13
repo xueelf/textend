@@ -7,20 +7,18 @@ import (
 	"github.com/xueelf/textend/internal/document"
 )
 
-// resetCaretAndFocus 用当前选区重置光标闪烁，并把焦点交回活动编辑器。
-func (a *App) resetCaretAndFocus() {
-	if doc := a.documents.Active(); doc != nil {
-		doc.Editor.SetSelections(doc.Editor.Selections()...)
-	}
-	a.requestEditorFocus()
+// resetCaretBlink 重新设置空白标签的选区，重置光标闪烁。
+func resetCaretBlink(doc *document.Document) {
+	doc.Editor.SetSelections(doc.Editor.Selections()...)
 }
 
 // newFile 创建或复用空白标签，同时重置光标闪烁。
 func (a *App) newFile(*mygo.Window) error {
-	if _, err := a.documents.New(); err != nil {
+	doc, err := a.documents.New()
+	if err != nil {
 		return err
 	}
-	a.resetCaretAndFocus()
+	resetCaretBlink(doc)
 	return nil
 }
 
@@ -35,7 +33,7 @@ func (a *App) closeTab(win *mygo.Window, doc *document.Document) error {
 		return nil
 	}
 	if !a.canCloseTab(doc) {
-		a.resetCaretAndFocus()
+		resetCaretBlink(doc)
 		return nil
 	}
 	return a.closeTabBatch(win, []*document.Document{doc})
@@ -69,7 +67,7 @@ func (a *App) closeTabsBelow(win *mygo.Window, target *document.Document) error 
 func (a *App) closeAllTabs(win *mygo.Window) error {
 	documents := a.documents.Documents()
 	if len(documents) == 1 && documents[0].IsBlankUntitled() {
-		a.resetCaretAndFocus()
+		resetCaretBlink(documents[0])
 		return nil
 	}
 	return a.closeTabBatch(win, documents)
@@ -83,7 +81,6 @@ func (a *App) closeTabBatch(win *mygo.Window, targets []*document.Document) erro
 		}
 		previousActive := a.documents.Active()
 		if !a.confirmDirtyTab(win, doc) {
-			a.requestEditorFocus()
 			return nil
 		}
 		if err := a.documents.Close(doc, previousActive); err != nil {
@@ -91,17 +88,10 @@ func (a *App) closeTabBatch(win *mygo.Window, targets []*document.Document) erro
 		}
 		a.unwatchDocument(doc)
 	}
-	return a.afterTabsClosed()
-}
-
-// afterTabsClosed 保留至少一个标签，并把焦点交回活动编辑器。
-func (a *App) afterTabsClosed() error {
 	if a.documents.Count() == 0 {
-		if _, err := a.documents.New(); err != nil {
-			return err
-		}
+		_, err := a.documents.New()
+		return err
 	}
-	a.requestEditorFocus()
 	return nil
 }
 

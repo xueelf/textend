@@ -188,24 +188,41 @@ func TestSidebarKeepsEditorFocused(t *testing.T) {
 	}
 }
 
-// TestClickingOtherAreasKeepsEditorFocused 分别从聚焦状态点击静态状态项，避免一次失焦影响后续判断。
+// TestClickingOtherAreasKeepsEditorFocused 验证静态状态项和状态栏空白区都保留正文焦点。
 func TestClickingOtherAreasKeepsEditorFocused(t *testing.T) {
-	for _, label := range []string{"Plain Text", "Spaces: 2"} {
-		t.Run(label, func(t *testing.T) {
-			application, _ := newTestApp(t)
-			tester := ui.NewTester(application.View, 900, 600)
-			t.Cleanup(tester.Close)
-			tester.Frame()
-			editor := application.documents.Active().Editor
-			if !editor.Focused() {
-				t.Fatal("editor should be focused initially")
-			}
-			if err := tester.Click(label); err != nil {
-				t.Fatal(err)
-			}
-			if !editor.Focused() {
-				t.Errorf("clicking %q lost editor focus", label)
-			}
-		})
+	application, _ := newTestApp(t)
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+	for _, label := range []string{"Ln 1, Col 1", "Spaces: 2", "Plain Text"} {
+		if err := tester.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		if !application.documents.Active().Editor.Focused() {
+			t.Fatalf("clicking %q lost editor focus", label)
+		}
+	}
+	tester.ClickAt(ui.Point{X: 200, Y: 585})
+	tester.Type("中文")
+	if got := application.documents.Active().Editor.Buffer.String(); got != "中文" {
+		t.Fatalf("typing after clicking the empty status area produced %q", got)
+	}
+}
+
+// TestTabMenuKeepsFindFocus 验证退出标签菜单后，输入仍进入查找框。
+func TestTabMenuKeepsFindFocus(t *testing.T) {
+	application, _ := newTestApp(t)
+	tester := ui.NewTester(application.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Key(ui.Cmd|ui.Shift, ui.KeyP)
+	tester.Type("find")
+	tester.Key(0, ui.KeyEnter)
+	if err := tester.RightClick("Untitled"); err != nil {
+		t.Fatal(err)
+	}
+	tester.CloseMenu()
+	tester.Type("needle")
+	editor := application.documents.Active().Editor
+	if editor.FindQuery().Text != "needle" || editor.Buffer.Len() != 0 {
+		t.Fatal("typing after dismissing the tab menu should stay in the find field")
 	}
 }

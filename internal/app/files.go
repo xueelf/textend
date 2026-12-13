@@ -48,11 +48,7 @@ func (a *App) openFile(win *mygo.Window) error {
 	if path == "" {
 		return nil
 	}
-	if err := a.openDocument(win, path, "Could not Open"); err != nil {
-		return err
-	}
-	a.requestEditorFocus()
-	return nil
+	return a.openDocument(win, path, "Could not Open")
 }
 
 // openDocument 打开或聚焦一个路径，并统一注册文件监听。
@@ -196,7 +192,6 @@ func (a *App) detectActiveEncoding(win *mygo.Window) error {
 	if err := a.documents.DetectEncoding(doc); err != nil {
 		return a.showError(win, "Could not Detect Encoding", err)
 	}
-	a.requestEditorFocus()
 	return nil
 }
 

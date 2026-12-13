@@ -303,7 +303,6 @@ func (a *App) runEditorCommand(command editor.Command) func(*mygo.Window) error 
 	return func(*mygo.Window) error {
 		if doc := a.documents.Active(); doc != nil {
 			doc.Editor.Run(command)
-			a.requestEditorFocus()
 		}
 		return nil
 	}

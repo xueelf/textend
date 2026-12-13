@@ -46,7 +46,6 @@ type App struct {
 	updateWindow      *mygo.Window
 
 	documentRevision *ui.Signal[uint64]
-	focusRevision    *ui.Signal[uint64]
 	overlaySignal    *ui.Signal[overlayKind]
 
 	watchers         map[*document.Document]*watchEntry
@@ -64,7 +63,6 @@ func New() *App {
 		dialogs:          nativeDialogs{},
 		theme:            theme.ByID(theme.DefaultID),
 		documentRevision: ui.NewSignal(uint64(0)),
-		focusRevision:    ui.NewSignal(uint64(1)),
 		overlaySignal:    ui.NewSignal(overlayNone),
 		watchers:         make(map[*document.Document]*watchEntry),
 		directoryWatches: make(map[string]*directoryWatch),

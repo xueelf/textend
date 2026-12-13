@@ -64,10 +64,7 @@ func (a *App) tabList() {
 	}
 	list := ui.List(items, func(doc *document.Document) *document.Document { return doc }, a.tabRow).
 		RowHeight(tabRowHeight).
-		Reorder(func(rows []int, to int) {
-			a.documents.Reorder(rows, to)
-			a.requestEditorFocus()
-		}).
+		Reorder(a.documents.Reorder).
 		Style(style.Grow(1), style.Width(style.Fill)).
 		KeepFocus()
 	list.Scrollbars(false)
@@ -139,10 +136,7 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 		style.PaddingStart(tabLabelPadding), style.Align(style.Center), style.Overflow(style.Clip),
 		style.Cursor(style.CursorPointer), style.Background(background)).
 		OnHover(isHovered.Set).
-		OnClick(func() {
-			a.documents.Activate(doc)
-			a.requestEditorFocus()
-		}).
+		OnClick(func() { a.documents.Activate(doc) }).
 		Tooltip(func() string {
 			if isReadOnly() {
 				return "Read-only · Permission denied"

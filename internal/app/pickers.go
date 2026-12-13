@@ -30,11 +30,10 @@ func (a *App) toggleStatusPicker(kind overlayKind) {
 	}
 }
 
-// closeOverlay 关闭浮层，回滚未提交的主题预览，并恢复编辑器焦点。
+// closeOverlay 关闭浮层并回滚未提交的主题预览。
 func (a *App) closeOverlay() {
 	a.overlaySignal.Set(overlayNone)
 	a.applyThemeVariant(a.committedThemeID())
-	a.requestEditorFocus()
 }
 
 // revealOverlayRow 将键盘选中的行滚入补全栏或编码列表的视口。

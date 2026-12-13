@@ -51,24 +51,14 @@ func (a *App) mainColumn() {
 	})
 }
 
-// mountEditor 只在切换活动标签时挂载对应 editor.State。
+// mountEditor 挂载标签或关闭浮层时聚焦编辑器，保留查找框的焦点和正文滚动位置。
 func (a *App) mountEditor(state *editor.State) {
 	view := editor.View(state).Style(style.Width(style.Fill), style.Height(style.Fill))
-	ui.Watch(func() uint64 {
-		if a.overlaySignal.Get() != overlayNone {
-			return 0
-		}
-		return a.focusRevision.Get()
-	}, func(request, _ uint64) {
-		if request != 0 && !view.FocusWithin() {
+	ui.Watch(a.overlaySignal.Get, func(overlay, _ overlayKind) {
+		if overlay == overlayNone && !view.FocusWithin() {
 			view.Focus(ui.FocusOptions{PreventScroll: true})
 		}
 	})
-}
-
-// requestEditorFocus 在新建标签或关闭浮层后把焦点交回活动编辑器。
-func (a *App) requestEditorFocus() {
-	a.focusRevision.Update(func(request uint64) uint64 { return request + 1 })
 }
 
 // handleKeys 注册窗口级快捷键；浮层打开时暂停普通文件命令。

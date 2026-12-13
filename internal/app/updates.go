@@ -12,7 +12,7 @@ import (
 
 const releasesURL = "https://github.com/xueelf/textend/releases"
 
-// latestRelease 仅读取 GitHub 最新发布链接的跳转目标，首个版本发布前返回空字符串。
+// latestRelease 从 GitHub 的最新发布链接读取版本标签，不下载页面正文。
 func latestRelease(releases string) (string, error) {
 	client := http.Client{
 		Timeout: 10 * time.Second,
@@ -31,9 +31,6 @@ func latestRelease(releases string) (string, error) {
 	location, err := response.Location()
 	if err != nil {
 		return "", fmt.Errorf("read GitHub release link: %w", err)
-	}
-	if location.String() == releases {
-		return "", nil
 	}
 	tag, ok := strings.CutPrefix(location.String(), releases+"/tag/")
 	if !ok || !semver.IsValid(tag) {
@@ -92,19 +89,15 @@ func updateMessage(current, latest string) mygo.MessageOptions {
 		Buttons: []string{"OK"},
 	}
 	version := "v" + strings.TrimPrefix(current, "v")
-	hasVersion := semver.IsValid(version)
-	if hasVersion && latest != "" {
+	if semver.IsValid(version) {
 		options.Detail = "You’re running Textend " + version + "."
+		if semver.Compare(latest, version) <= 0 {
+			options.Message = "Textend is up to date."
+			return options
+		}
 	}
-	switch {
-	case latest == "":
-		options.Message = "No releases are available yet."
-	case hasVersion && semver.Compare(latest, version) <= 0:
-		options.Message = "Textend is up to date."
-	default:
-		options.Message = "Textend " + latest + " is available."
-		options.Buttons = []string{"View Release", "Cancel"}
-		options.CancelButton = 1
-	}
+	options.Message = "Textend " + latest + " is available."
+	options.Buttons = []string{"View Release", "Cancel"}
+	options.CancelButton = 1
 	return options
 }

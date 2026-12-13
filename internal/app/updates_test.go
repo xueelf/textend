@@ -19,7 +19,7 @@ func TestLatestRelease(t *testing.T) {
 		hasError bool
 	}{
 		{"published", 302, "/releases/tag/v1.10.0", "v1.10.0", false},
-		{"no releases", 302, "/releases", "", false},
+		{"missing tag", 302, "/releases", "", true},
 		{"foreign host", 302, "https://example.org/releases/tag/v1.0.0", "", true},
 		{"different repository", 302, "/other/releases/tag/v1.0.0", "", true},
 		{"invalid tag", 302, "/releases/tag/nightly", "", true},
@@ -52,7 +52,6 @@ func TestUpdateMessage(t *testing.T) {
 		current, latest, message string
 		hasReleaseLink           bool
 	}{
-		{"0.1.0", "", "No releases are available yet.", false},
 		{"v1.2.3", "v1.2.3", "Textend is up to date.", false},
 		{"1.10.0", "v1.9.0", "Textend is up to date.", false},
 		{"1.9.0", "v1.10.0", "Textend v1.10.0 is available.", true},

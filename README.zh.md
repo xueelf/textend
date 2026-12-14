@@ -42,9 +42,13 @@ open /Applications/Textend.app
 
 ### Linux
 
-- [x64 版][linux-amd64]
+Linux 版需要 GTK 4.14 或更高版本。安装脚本会自动识别处理器架构，并将 Textend 添加到当前用户的应用菜单和「打开方式」中。
 
-需要 GTK 4.14 或更高版本。解压 `.tar.gz` 后，在解压目录运行 `./textend`。
+```sh
+curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/install.sh | sh
+```
+
+也可直接下载 [x64][linux-amd64] 或 [ARM64][linux-arm64] 压缩包，解压后运行 `./textend`。
 
 ## 快速上手
 
@@ -126,3 +130,4 @@ bun scripts/build.ts windows/amd64
 [macos-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-arm64.dmg
 [macos-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-amd64.dmg
 [linux-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-linux-amd64.tar.gz
+[linux-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-linux-arm64.tar.gz

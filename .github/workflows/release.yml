@@ -24,6 +24,7 @@ jobs:
           - { runner: ubuntu-latest, platform: windows/amd64, package: '*-setup-*.exe', asset: textend-windows-amd64.exe }
           - { runner: ubuntu-latest, platform: windows/arm64, package: '*-setup-*.exe', asset: textend-windows-arm64.exe }
           - { runner: ubuntu-latest, platform: linux/amd64, package: '*.tar.gz', asset: textend-linux-amd64.tar.gz }
+          - { runner: ubuntu-latest, platform: linux/arm64, package: '*.tar.gz', asset: textend-linux-arm64.tar.gz }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

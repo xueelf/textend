@@ -42,9 +42,13 @@ open /Applications/Textend.app
 
 ### Linux
 
-- [x64][linux-amd64]
+Textend requires GTK 4.14 or later on Linux. The installer detects your processor architecture and adds Textend to the applications menu and **Open With** for the current user.
 
-Linux requires GTK 4.14 or later. Extract the `.tar.gz` archive and run `./textend` from the extracted directory.
+```sh
+curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/install.sh | sh
+```
+
+To run Textend without installing it, download the [x64][linux-amd64] or [ARM64][linux-arm64] archive, extract it, and run `./textend`.
 
 ## Getting started
 
@@ -126,3 +130,4 @@ Creating a `.dmg` requires macOS. Building a Windows installer on macOS or Linux
 [macos-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-arm64.dmg
 [macos-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-macos-amd64.dmg
 [linux-amd64]: https://github.com/xueelf/textend/releases/latest/download/textend-linux-amd64.tar.gz
+[linux-arm64]: https://github.com/xueelf/textend/releases/latest/download/textend-linux-arm64.tar.gz

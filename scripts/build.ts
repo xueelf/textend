@@ -1,4 +1,4 @@
-import { $, argv, fileURLToPath, pathToFileURL, write } from 'bun';
+import { $, argv, file, fileURLToPath, Glob, gunzipSync, gzipSync, pathToFileURL, write } from 'bun';
 
 import config from '../mygo.json' with { type: 'json' };
 import { collectLicenses } from './licenses.ts';
@@ -50,6 +50,10 @@ try {
 
   await write(`${work}/mygo.json`, JSON.stringify(project));
   await $`go tool mygo build ${flags} -platform ${platform} ${work}`;
+
+  if (platform.startsWith('linux/')) {
+    await bundleLinuxInstaller(`${destination}/${platform.replace('/', '-')}`);
+  }
 } finally {
   await $`rm -rf ${work}`;
 }
@@ -75,4 +79,18 @@ function parseBuildOptions(args: string[]) {
     destination = fileURLToPath(pathToFileURL(path));
   }
   return { destination, flags };
+}
+
+// MyGo 在压缩包生成后才写出 install.sh。直接追加到原始 tar，保留文件权限和目录结构。
+async function bundleLinuxInstaller(directory: string) {
+  const [archive] = new Glob('*.tar.gz').scanSync({ cwd: directory, absolute: true });
+
+  if (!archive) {
+    throw new Error(`Missing Linux archive in ${directory}`);
+  }
+  const tar = `${work}/textend.tar`;
+
+  await write(tar, gunzipSync(await file(archive).bytes()));
+  await $`tar -rf ${tar} -C ${directory} install.sh`;
+  await write(archive, gzipSync(await file(tar).bytes()));
 }

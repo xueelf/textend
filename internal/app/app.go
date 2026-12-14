@@ -48,10 +48,11 @@ type App struct {
 	documentRevision *ui.Signal[uint64]
 	overlaySignal    *ui.Signal[overlayKind]
 
-	watchers         map[*document.Document]*watchEntry
-	directoryWatches map[string]*directoryWatch
-	watchFile        watchFunc
-	readFile         func(string) ([]byte, error)
+	watchers          map[*document.Document]*watchEntry
+	directoryWatches  map[string]*directoryWatch
+	watchFile         watchFunc
+	readFile          func(string) ([]byte, error)
+	addRecentDocument func(string) error
 
 	windowHasFocus   func() bool
 	isFileDialogOpen bool
@@ -60,14 +61,15 @@ type App struct {
 // New 构造应用服务并完成初始配置。窗口由 Run 创建。
 func New() *App {
 	a := &App{
-		dialogs:          nativeDialogs{},
-		theme:            theme.ByID(theme.DefaultID),
-		documentRevision: ui.NewSignal(uint64(0)),
-		overlaySignal:    ui.NewSignal(overlayNone),
-		watchers:         make(map[*document.Document]*watchEntry),
-		directoryWatches: make(map[string]*directoryWatch),
-		readFile:         os.ReadFile,
-		settings:         settings.New(theme.DefaultID, theme.IDs()),
+		dialogs:           nativeDialogs{},
+		addRecentDocument: mygo.App.AddRecentDocument,
+		theme:             theme.ByID(theme.DefaultID),
+		documentRevision:  ui.NewSignal(uint64(0)),
+		overlaySignal:     ui.NewSignal(overlayNone),
+		watchers:          make(map[*document.Document]*watchEntry),
+		directoryWatches:  make(map[string]*directoryWatch),
+		readFile:          os.ReadFile,
+		settings:          settings.New(theme.DefaultID, theme.IDs()),
 	}
 	a.windowHasFocus = func() bool { return a.window != nil && a.window.IsFocused() }
 
@@ -148,12 +150,35 @@ func (a *App) onReady() {
 		})
 		return
 	}
-	// Windows 和 Linux 用启动参数传递文件。OnOpenFile 会过滤未注册的扩展名。
+	a.listenForFileOpens()
+}
+
+// listenForFileOpens 在 Windows 和 Linux 上区分最近文件菜单和启动参数。
+// MyGo 会把启动参数中已关联的文件再发给 OnOpenFile。按原参数顺序只打开一次，
+// 避免混合打开 .txt 和无扩展名文件时改变活动标签。
+func (a *App) listenForFileOpens() {
+	isOpeningArgs := false
+	openArgs := func(args []string, workingDir string) {
+		if len(args) == 0 {
+			return
+		}
+		isOpeningArgs = true
+		mygo.App.WhenReady(func() {
+			isOpeningArgs = false
+			a.openFiles(workingDir, args...)
+		})
+	}
+	mygo.App.OnOpenFile(func(path string) {
+		if !isOpeningArgs {
+			a.openFiles("", path)
+		}
+	})
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		a.focusWindow()
-		a.openFiles(workingDir, args...)
+		openArgs(args, workingDir)
 	})
-	a.openFiles("", os.Args[1:]...)
+	// 首次启动的文件事件在 OnReady 返回后入队。
+	mygo.App.WhenReady(func() { openArgs(os.Args[1:], "") })
 }
 
 // newEditor 创建编辑器状态，文档服务负责关联缓冲区。

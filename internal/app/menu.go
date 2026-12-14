@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	saveMenuLabel   = "Save"
-	saveAsMenuLabel = "Save As..."
+	openFileMenuLabel = "Open File..."
+	saveMenuLabel     = "Save"
+	saveAsMenuLabel   = "Save As..."
 )
 
 // fileMenuItem 定义 File 菜单项及对应的窗口快捷键。空项表示分隔线。
@@ -25,7 +26,7 @@ func (a *App) fileMenuItems() []fileMenuItem {
 	return []fileMenuItem{
 		{"New File", ui.Cmd, ui.KeyN, a.newFile},
 		{"New Tab", ui.Cmd, ui.KeyT, a.newFile},
-		{"Open File...", ui.Cmd, ui.KeyO, a.openFile},
+		{openFileMenuLabel, ui.Cmd, ui.KeyO, a.openFile},
 		{},
 		{saveMenuLabel, ui.Cmd, ui.KeyS, a.saveActive},
 		{saveAsMenuLabel, ui.Cmd | ui.Shift, ui.KeyS, a.saveActiveAs},
@@ -58,6 +59,9 @@ func (a *App) menu() *mygo.Menu {
 			menuItem.Disabled = !a.isSaveMenuItemEnabled(item.label)
 		}
 		fileMenu = append(fileMenu, menuItem)
+		if item.label == openFileMenuLabel {
+			fileMenu = append(fileMenu, &mygo.MenuItem{Role: mygo.RoleOpenRecent})
+		}
 	}
 	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,6 +20,96 @@ func writeTestFile(t *testing.T, directory, name string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// TestRecentDocuments 验证主动打开和另存才更新最近文件，切换标签、普通保存和恢复会话不改变顺序。
+func TestRecentDocuments(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	var recorded []string
+	a.addRecentDocument = func(path string) error {
+		recorded = append(recorded, filepath.Base(path))
+		return nil
+	}
+	dir := t.TempDir()
+	dialogs.openPath = writeTestFile(t, dir, "first.txt")
+	if err := a.openFile(nil); err != nil {
+		t.Fatal(err)
+	}
+	first := a.documents.Active()
+	first.Editor.Buffer.Set("draft")
+	a.openFiles(dir, "missing", writeTestFile(t, dir, "README"), "first.txt")
+	if len(dialogs.errors) != 1 || a.documents.Active() != first || !first.IsDirty() {
+		t.Fatal("opening an existing path should preserve its draft")
+	}
+	if err := a.saveActive(nil); err != nil {
+		t.Fatal(err)
+	}
+	dialogs.savePath = filepath.Join(dir, "copy.txt")
+	if err := a.saveActiveAs(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.openSettings(nil); err != nil {
+		t.Fatal(err)
+	}
+	a.documents.Activate(first)
+	if err := a.saveSession(); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := a.restoreSession(); err != nil || !restored {
+		t.Fatalf("restoreSession = %v, %v", restored, err)
+	}
+	if want := []string{"first.txt", "README", "first.txt", "copy.txt"}; !slices.Equal(recorded, want) {
+		t.Fatalf("recent documents = %q, want %q", recorded, want)
+	}
+}
+
+// TestRecentOrderDuringWatchStartup 验证启动监听期间打开的第二个文件排在最近文件首位。
+func TestRecentOrderDuringWatchStartup(t *testing.T) {
+	a, _ := newTestApp(t)
+	dir := t.TempDir()
+	first := writeTestFile(t, dir, "first.txt")
+	second := writeTestFile(t, dir, "second.txt")
+	var latest string
+	a.addRecentDocument = func(path string) error {
+		latest = filepath.Base(path)
+		return nil
+	}
+	a.watchFile = func(path string, _ func()) (func(), error) {
+		if filepath.Base(path) == "first.txt" {
+			a.openFiles("", second)
+		}
+		return func() {}, nil
+	}
+	a.openFiles("", first)
+	if latest != "second.txt" {
+		t.Fatalf("most recent file = %q, want second.txt", latest)
+	}
+}
+
+// TestFirstSaveRecordsOnlySuccessfulPath 验证取消和写入失败不留记录，历史写入失败也不影响正文保存。
+func TestFirstSaveRecordsOnlySuccessfulPath(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	var recorded []string
+	a.addRecentDocument = func(path string) error {
+		recorded = append(recorded, path)
+		return os.ErrPermission
+	}
+	doc := a.documents.Active()
+	doc.Editor.Buffer.Set("draft")
+	if err := a.saveActive(nil); err != nil {
+		t.Fatal(err)
+	}
+	dialogs.savePath = t.TempDir()
+	if err := a.saveActive(nil); err == nil {
+		t.Fatal("saving to a directory should fail")
+	}
+	dialogs.savePath = filepath.Join(dialogs.savePath, "saved.txt")
+	if err := a.saveActive(nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorded) != 1 || recorded[0] != doc.Path || doc.IsDirty() || len(dialogs.errors) != 1 {
+		t.Fatalf("recorded %q, path %q, errors %v", recorded, doc.Path, dialogs.errors)
+	}
 }
 
 // TestOpenFilesResolvesSenderPathsAndFileURLs 验证相对路径、绝对路径和文件 URL 共用标签。

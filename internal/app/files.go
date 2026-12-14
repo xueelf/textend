@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,8 +95,20 @@ func (a *App) openDocument(win *mygo.Window, path, errorTitle string) error {
 	if err != nil {
 		return a.showError(win, errorTitle, err)
 	}
+	// 启动监听期间可能收到下一次打开请求，先记录当前文件以保留打开顺序。
+	a.recordRecent(doc)
 	a.watchDocument(doc)
 	return nil
+}
+
+// recordRecent 只记录用户主动打开或另存的文件。历史写入失败不影响文件操作。
+func (a *App) recordRecent(doc *document.Document) {
+	if a.isSettingsFile(doc) {
+		return
+	}
+	if err := a.addRecentDocument(doc.Path); err != nil {
+		log.Printf("textend: record recent document: %v", err)
+	}
 }
 
 // saveActive 保存当前文档。
@@ -201,6 +214,9 @@ func (a *App) writeSaveAs(win *mygo.Window, doc *document.Document, path, encodi
 	}
 	if isAlreadyOpen {
 		return false, nil
+	}
+	if err == nil {
+		a.recordRecent(doc)
 	}
 	return a.finishSave(win, doc, "Could not Save", err)
 }

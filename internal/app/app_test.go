@@ -131,12 +131,29 @@ func newTestApp(t *testing.T) (*App, *fakeDialogs) {
 	a := New()
 	dialogs := &fakeDialogs{}
 	a.dialogs = dialogs
+	a.addRecentDocument = func(string) error { return nil }
 	a.watchFile = newFakeWatcherHub().watch
 	t.Cleanup(a.unwatchAllDocuments)
 	a.settings.SetPath(filepath.Join(t.TempDir(), "settings.json"))
 	a.sessionStore = session.NewStore(filepath.Join(t.TempDir(), "session"))
 	a.prepareStartup()
 	return a, dialogs
+}
+
+// TestOpenRecentMenu 验证打开文件命令后紧跟原生最近文件子菜单。
+func TestOpenRecentMenu(t *testing.T) {
+	a, _ := newTestApp(t)
+	for _, menu := range a.menu().Items() {
+		if menu.Label != "File" {
+			continue
+		}
+		for index, item := range menu.Submenu {
+			if item.Role == mygo.RoleOpenRecent && index > 0 && menu.Submenu[index-1].Label == openFileMenuLabel {
+				return
+			}
+		}
+	}
+	t.Fatal("expected Open Recent after Open File")
 }
 
 func TestReadOnlyTabSaveMenu(t *testing.T) {

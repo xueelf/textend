@@ -116,17 +116,22 @@ func applySettingsEdit(buffer *editor.Buffer, text string, edit settings.TextEdi
 	buffer.Edit(editor.Edit{Start: start, End: end, Text: edit.Text})
 }
 
-// onDocumentSynced 在文档内容和磁盘确认同步后刷新应用使用的配置。
-func (a *App) onDocumentSynced(doc *document.Document) {
+// isSettingsFile 按当前软链接目标识别配置文件。
+func (a *App) isSettingsFile(doc *document.Document) bool {
 	if doc == nil || doc.Path == "" {
-		return
+		return false
 	}
 	settingsPath, err := atomicfile.ResolveTarget(a.settings.FilePath())
 	if err != nil {
-		return
+		return false
 	}
 	documentPath, err := atomicfile.ResolveTarget(doc.Path)
-	if err != nil || !atomicfile.SameTarget(documentPath, settingsPath) {
+	return err == nil && atomicfile.SameTarget(documentPath, settingsPath)
+}
+
+// onDocumentSynced 在文档内容和磁盘确认同步后刷新应用使用的配置。
+func (a *App) onDocumentSynced(doc *document.Document) {
+	if !a.isSettingsFile(doc) {
 		return
 	}
 	if err := a.settings.Load(); err != nil {

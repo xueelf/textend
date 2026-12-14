@@ -107,7 +107,7 @@ bun scripts/build.ts windows/amd64
   - [x] 文件变更检测与重载
   - [ ] 文件对比
 - [x] 菜单栏
-  - [ ] 最近文件
+  - [x] 最近文件
   - [x] 检查更新
 - [x] App
   - [x] 内置主题切换

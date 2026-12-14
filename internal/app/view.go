@@ -18,7 +18,11 @@ func (a *App) View() {
 	})
 	a.handleKeys()
 
-	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+	row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill))
+	row.OnFileDrop(func(paths []string) {
+		a.openFiles("", paths...)
+	})
+	row.Children(func() {
 		a.tabSidebar().Style(style.Order(func() int {
 			a.documentRevision.Get()
 			_, position := a.tabSidebarConfig()

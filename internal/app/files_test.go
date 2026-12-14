@@ -46,6 +46,65 @@ func TestOpenFilesResolvesSenderPathsAndFileURLs(t *testing.T) {
 	}
 }
 
+// TestDropFilesOpensTabsAndPreservesDraft 验证拖入文件时复用空标签并保留已打开的草稿。
+func TestDropFilesOpensTabsAndPreservesDraft(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	tester := ui.NewTester(a.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Frame()
+
+	dir := t.TempDir()
+	first := writeTestFile(t, dir, "第一份 文件.TXT")
+	second := writeTestFile(t, dir, "README")
+
+	firstTab := a.documents.Active()
+	if !tester.DropFiles(ui.Point{X: 400, Y: 200}, first, second) {
+		t.Fatal("editor did not accept files")
+	}
+	if a.documents.Count() != 2 || a.documents.ByPath(first) != firstTab || a.documents.Active() != a.documents.ByPath(second) {
+		t.Fatal("drop should reuse the blank tab and activate the last file")
+	}
+	if len(a.watchers) != 2 || a.documents.Active().Editor.Buffer.String() != "README" {
+		t.Fatal("dropped files should be loaded and watched")
+	}
+
+	firstTab.Editor.Buffer.Set("unsaved")
+	if !tester.DropFiles(ui.Point{X: 40, Y: 90}, first) {
+		t.Fatal("sidebar did not accept files")
+	}
+	if a.documents.Count() != 2 || a.documents.Active() != firstTab || firstTab.Editor.Buffer.String() != "unsaved" || !firstTab.IsDirty() {
+		t.Fatal("dropping an open file should focus its existing draft")
+	}
+	if len(dialogs.errors) != 0 {
+		t.Fatal(dialogs.errors)
+	}
+}
+
+// TestDropFilesReportsOpenErrorAndContinues 验证拖放与 Open File 使用相同的错误提示。
+func TestDropFilesReportsOpenErrorAndContinues(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	tester := ui.NewTester(a.View, 900, 600)
+	t.Cleanup(tester.Close)
+	tester.Frame()
+
+	draft := a.documents.Active()
+	draft.Editor.Buffer.Set("draft")
+	dialogs.openPath = t.TempDir()
+	if err := a.openFile(nil); err == nil || len(dialogs.errors) != 1 {
+		t.Fatal("Open File should report an error for a directory")
+	}
+	path := writeTestFile(t, dialogs.openPath, "file.txt")
+	if !tester.DropFiles(ui.Point{X: 400, Y: 585}, dialogs.openPath, path) {
+		t.Fatal("status bar did not accept files")
+	}
+	if len(dialogs.errors) != 2 || dialogs.errors[1] != dialogs.errors[0] {
+		t.Fatalf("drop should report the same error as Open File: %v", dialogs.errors)
+	}
+	if a.documents.Count() != 2 || a.documents.Active() != a.documents.ByPath(path) || draft.Editor.Buffer.String() != "draft" {
+		t.Fatal("drop should keep the draft and open the remaining file")
+	}
+}
+
 func TestOpeningCaseAliasReusesExistingTab(t *testing.T) {
 	for _, operation := range []string{"Open", "Save As"} {
 		t.Run(operation, func(t *testing.T) {

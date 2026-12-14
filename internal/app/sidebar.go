@@ -132,7 +132,7 @@ func (a *App) tabRow(doc *document.Document, listRow ui.ListRow) {
 		return tabEdgeFadeWidth
 	}
 	gradient := func() style.Attr {
-		return ui.GradientFill(ui.LinearGradient{From: style.Transparent, To: background(), Angle: 90})
+		return ui.GradientFill(ui.LinearGradient{From: style.Transparent, To: background(), Angle: 90, End: 0.6})
 	}
 	isReadOnly := func() bool {
 		a.documentRevision.Get()

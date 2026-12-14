@@ -1,4 +1,4 @@
-import { $, argv, fileURLToPath, write } from 'bun';
+import { $, argv, fileURLToPath, pathToFileURL, write } from 'bun';
 
 import config from '../mygo.json' with { type: 'json' };
 import { collectLicenses } from './licenses.ts';
@@ -19,7 +19,8 @@ const work = `${output}/.package-${crypto.randomUUID()}`;
 $.cwd(root);
 
 const go: GoEnvironment = await $`go env -json`.json();
-const [platform = `${go.GOOS}/${go.GOARCH}`, ...flags] = argv.slice(2);
+const [platform = `${go.GOOS}/${go.GOARCH}`, ...args] = argv.slice(2);
+const { destination, flags } = parseBuildOptions(args);
 
 // 工具在宿主机运行，只有许可扫描和应用编译使用目标平台。
 const env = {
@@ -43,7 +44,7 @@ try {
   const project = {
     ...config,
     main: root,
-    out: output,
+    out: destination,
     resources: [...config.resources.map(path => root + path), licenses],
   };
 
@@ -51,4 +52,27 @@ try {
   await $`go tool mygo build ${flags} -platform ${platform} ${work}`;
 } finally {
   await $`rm -rf ${work}`;
+}
+
+// 提前解析 -o，避免 MyGo 把相对路径解析到构建后会被清理的临时项目中。
+function parseBuildOptions(args: string[]) {
+  let destination = output;
+  const flags: string[] = [];
+  const options = args.values();
+
+  for (const flag of options) {
+    const match = flag.match(/^--?o(?:=(.*))?$/);
+
+    if (!match) {
+      flags.push(flag);
+      continue;
+    }
+    const path = match[1] ?? options.next().value;
+
+    if (!path) {
+      throw new Error('Missing output directory for -o');
+    }
+    destination = fileURLToPath(pathToFileURL(path));
+  }
+  return { destination, flags };
 }

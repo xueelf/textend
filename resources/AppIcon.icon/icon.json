@@ -1,0 +1,22 @@
+{
+  "fill": "automatic",
+  "groups": [
+    {
+      "name": "Textend",
+      "layers": [
+        {
+          "name": "Textend",
+          "image-name": "Textend.png",
+          "glass": false,
+          "position": {
+            "scale": 0.84,
+            "translation-in-points": [0, 0]
+          }
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0 },
+      "specular": false
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

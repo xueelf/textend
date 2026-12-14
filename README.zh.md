@@ -1,14 +1,21 @@
-# Textend
-
-使用其他语言阅读：[English](./README.md) | 中文
-
-Textend 是一款用 [Go](https://go.dev/) 编写、基于 [MyGo](https://github.com/egoist/mygo) 构建的轻量级文本编辑器。
+<div align="center">
+  <img src="./resources/AppIcon.icon/Assets/Textend.png" width="96" height="96" alt="">
+  <h1>Textend</h1>
+  <p><a href="./README.md">English</a> | 中文</p>
+  <p>
+    Textend 是一款用 <a href="https://go.dev/">Go</a> 编写、基于
+    <a href="https://github.com/egoist/mygo">MyGo</a> 构建的轻量级文本编辑器。
+  </p>
+</div>
 
 ## 介绍
 
-Textend 专注于纯文本编辑，使用原生界面，不依赖 WebView，也不内置 JavaScript 运行时。
+> [!NOTE]
+> 扩展系统正在开发中。
 
-扩展系统计划在后续版本推出。届时可通过扩展启用语法高亮、代码补全等功能。扩展所需的语言服务器和运行时需要单独安装。
+Textend 使用原生 UI，不依赖 WebView。核心专注于纯文本编辑，并支持通过插件扩展的形式自定义添加功能。
+
+例如，编写代码时，可以安装扩展来启用语法高亮和代码补全。扩展所需的语言服务器和运行时由用户单独安装，编辑器本身不内置 Node.js 等 JavaScript 运行时。
 
 ## 下载与安装
 
@@ -52,6 +59,7 @@ open /Applications/Textend.app
 
 - [Go](https://go.dev/) 1.27.4+
 - [Bun](https://bun.com/) 1.4.4+（仅构建时需要）
+- Xcode 26+（仅用于在 macOS 上编译 Icon Composer 图标）
 
 ### 本地开发
 
@@ -94,7 +102,7 @@ bun scripts/build.ts windows/amd64
   - [ ] 同时运行多个应用实例
   - [x] 配置文件
   - [ ] 自定义快捷键
-  - [ ] 应用图标
+  - [x] 应用图标
   - [ ] 多语言
 - [x] 命令面板
   - [x] Tab 补全

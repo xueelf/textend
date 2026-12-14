@@ -1,14 +1,21 @@
-# Textend
-
-Read this in other languages: English | [中文](./README.zh.md)
-
-Textend is a lightweight text editor written in [Go](https://go.dev/) and built with [MyGo](https://github.com/egoist/mygo).
+<div align="center">
+  <img src="./resources/AppIcon.icon/Assets/Textend.png" width="96" height="96" alt="">
+  <h1>Textend</h1>
+  <p>English | <a href="./README.zh.md">中文</a></p>
+  <p>
+    Textend is a lightweight text editor written in <a href="https://go.dev/">Go</a>
+    and built with <a href="https://github.com/egoist/mygo">MyGo</a>.
+  </p>
+</div>
 
 ## Introduction
 
-Textend is a native plain text editor. It uses no WebView and bundles no JavaScript runtime.
+> [!NOTE]
+> The extension system is under development.
 
-Extension support is planned for a future release. Features such as syntax highlighting and code completion will be available through extensions. You’ll need to install any language servers or runtimes they require separately.
+Textend uses a native UI with no WebView dependency. The core editor focuses on plain text editing, and extensions let you add features as needed.
+
+If you use Textend to write code, you can install extensions for syntax highlighting and code completion. Install any language servers or runtimes that your extensions require separately. Textend does not bundle a JavaScript runtime such as Node.js.
 
 ## Download and installation
 
@@ -52,6 +59,7 @@ Linux requires GTK 4.14 or later. Extract the `.tar.gz` archive and run `./texte
 
 - [Go](https://go.dev/) 1.27.4+
 - [Bun](https://bun.com/) 1.4.4+ (only required for builds)
+- Xcode 26+ (macOS only, for the Icon Composer app icon)
 
 ### Local development
 
@@ -94,7 +102,7 @@ Creating a `.dmg` requires macOS. Building a Windows installer on macOS or Linux
   - [ ] Multiple app instances
   - [x] Configuration file
   - [ ] Custom keyboard shortcuts
-  - [ ] App icon
+  - [x] App icon
   - [ ] Localization
 - [x] Command palette
   - [x] Tab completion

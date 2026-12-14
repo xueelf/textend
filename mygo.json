@@ -2,7 +2,12 @@
   "name": "Textend",
   "identifier": "dev.textend.app",
   "out": "build",
+  "icon": "resources/AppIcon.icon/Assets/Textend.png",
   "resources": ["LICENSE"],
+  "resourcesExclude": ["AppIcon.icon"],
+  "macos": {
+    "icon": "resources/AppIcon.icon"
+  },
   "linux": {
     "webview": false,
     "formats": []

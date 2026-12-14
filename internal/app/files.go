@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/xueelf/textend/internal/document"
 )
 
@@ -49,6 +51,41 @@ func (a *App) openFile(win *mygo.Window) error {
 		return nil
 	}
 	return a.openDocument(win, path, "Could not Open")
+}
+
+// openFiles 按顺序打开系统或拖放传入的文件。单个文件失败时提示错误，继续处理其余文件。
+func (a *App) openFiles(workingDir string, args ...string) {
+	if len(args) == 0 {
+		return
+	}
+	a.closeOverlay()
+	for _, arg := range args {
+		path, err := resolveFilePath(arg, workingDir)
+		if err != nil {
+			_ = a.showError(a.window, "Could not Open", err)
+			continue
+		}
+		_ = a.openDocument(a.window, path, "Could not Open")
+	}
+}
+
+// resolveFilePath 解析 Linux 桌面入口传入的文件 URL，相对路径以发起进程的目录为准。
+func resolveFilePath(arg, workingDir string) (string, error) {
+	if strings.HasPrefix(arg, "file://") {
+		data, err := transfer.URLData(arg)
+		if err != nil {
+			return "", err
+		}
+		paths, err := data.Files()
+		if err != nil || len(paths) != 1 {
+			return "", fmt.Errorf("invalid local file URL: %q", arg)
+		}
+		return paths[0], nil
+	}
+	if workingDir != "" && !filepath.IsAbs(arg) {
+		return filepath.Join(workingDir, arg), nil
+	}
+	return arg, nil
 }
 
 // openDocument 打开或聚焦一个路径，并统一注册文件监听。

@@ -90,54 +90,70 @@ func (a *App) Run() error {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
-	mygo.App.WhenReady(func() {
-		dataDir, settingsErr := mygo.App.Path(mygo.PathUserData)
-		if settingsErr != nil {
-			settingsErr = fmt.Errorf("settings: locate settings.json: %w", settingsErr)
-		} else {
-			a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
-			settingsErr = a.settings.Load()
-		}
-		if settingsErr != nil && !a.restoreStartupSettings(settingsErr) {
-			mygo.App.Quit()
-			return
-		}
-
-		mygo.App.OnBeforeQuit(a.onBeforeQuit)
-		mygo.App.OnQuitCanceled(func() {
-			a.isSessionHandled = false
-			a.isQuitting = false
-		})
-		if runtime.GOOS == "darwin" {
-			// 注册监听后，关闭最后一个窗口仍保留应用进程，便于从 Dock 重新打开。
-			mygo.App.OnWindowAllClosed(func() {})
-		}
-		a.sessionStore = session.NewStore(filepath.Join(dataDir, "session"))
-		restored, restoreErr := a.restoreSession()
-		if restoreErr != nil {
-			log.Printf("textend: %v", restoreErr)
-			a.resetDocuments()
-		}
-		if !restored {
-			a.prepareStartup()
-		}
-		a.createWindow()
-		mygo.App.OnSecondInstance(func([]string, string) {
-			a.focusWindow()
-		})
-		if runtime.GOOS == "darwin" {
-			mygo.App.OnActivate(func(hasVisibleWindows bool) {
-				if !hasVisibleWindows || a.window == nil {
-					a.focusWindow()
-				}
+	if runtime.GOOS == "darwin" {
+		// 关闭最后一个窗口后保留进程，便于从 Dock 重新打开。
+		mygo.App.OnWindowAllClosed(func() {})
+		// Finder 可能在启动完成前送达文件，等会话恢复后再打开。
+		mygo.App.OnOpenFile(func(path string) {
+			mygo.App.WhenReady(func() {
+				a.focusWindow()
+				a.openFiles("", path)
 			})
-		}
-		if restoreErr != nil {
-			_ = a.showError(a.window, "Could not Restore Session",
-				fmt.Errorf("%w\n\nThe previous session was kept. Save any new changes before quitting.", restoreErr))
-		}
-	})
+		})
+	}
+	// 先在 OnReady 中建好窗口，再接收启动期间通过 WhenReady 排队的文件。
+	mygo.App.OnReady(a.onReady)
 	return mygo.App.Run()
+}
+
+// onReady 恢复设置和会话，再处理启动时传入的文件。
+func (a *App) onReady() {
+	dataDir, settingsErr := mygo.App.Path(mygo.PathUserData)
+	if settingsErr != nil {
+		settingsErr = fmt.Errorf("settings: locate settings.json: %w", settingsErr)
+	} else {
+		a.settings.SetPath(filepath.Join(dataDir, "settings.json"))
+		settingsErr = a.settings.Load()
+	}
+	if settingsErr != nil && !a.restoreStartupSettings(settingsErr) {
+		mygo.App.Quit()
+		return
+	}
+
+	mygo.App.OnBeforeQuit(a.onBeforeQuit)
+	mygo.App.OnQuitCanceled(func() {
+		a.isSessionHandled = false
+		a.isQuitting = false
+	})
+	a.sessionStore = session.NewStore(filepath.Join(dataDir, "session"))
+	restored, restoreErr := a.restoreSession()
+	if restoreErr != nil {
+		log.Printf("textend: %v", restoreErr)
+		a.resetDocuments()
+	}
+	if !restored {
+		a.prepareStartup()
+	}
+	a.createWindow()
+	if restoreErr != nil {
+		_ = a.showError(a.window, "Could not Restore Session",
+			fmt.Errorf("%w\n\nThe previous session was kept. Save any new changes before quitting.", restoreErr))
+	}
+	if runtime.GOOS == "darwin" {
+		mygo.App.OnSecondInstance(func([]string, string) { a.focusWindow() })
+		mygo.App.OnActivate(func(hasVisibleWindows bool) {
+			if !hasVisibleWindows || a.window == nil {
+				a.focusWindow()
+			}
+		})
+		return
+	}
+	// Windows 和 Linux 用启动参数传递文件。OnOpenFile 会过滤未注册的扩展名。
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		a.focusWindow()
+		a.openFiles(workingDir, args...)
+	})
+	a.openFiles("", os.Args[1:]...)
 }
 
 // newEditor 创建编辑器状态，文档服务负责关联缓冲区。

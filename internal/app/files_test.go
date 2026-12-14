@@ -7,8 +7,44 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
+
+// writeTestFile 用文件名作为正文，便于核对打开的是哪个文件。
+func writeTestFile(t *testing.T, directory, name string) string {
+	t.Helper()
+	path := filepath.Join(directory, name)
+	if err := os.WriteFile(path, []byte(name), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestOpenFilesResolvesSenderPathsAndFileURLs 验证相对路径、绝对路径和文件 URL 共用标签。
+func TestOpenFilesResolvesSenderPathsAndFileURLs(t *testing.T) {
+	a, dialogs := newTestApp(t)
+	dir := t.TempDir()
+	first := writeTestFile(t, dir, "README")
+	second := writeTestFile(t, dir, "第二份 #100%.txt")
+	data, err := transfer.FileData(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	urls, err := data.URLs()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.openFiles(dir, "README", urls[0])
+	if len(dialogs.errors) != 0 || a.documents.Count() != 2 || a.documents.Active() != a.documents.ByPath(second) {
+		t.Fatalf("expected both files to open in order, errors: %v", dialogs.errors)
+	}
+	a.openFiles(t.TempDir(), first)
+	if a.documents.Count() != 2 || a.documents.Active() != a.documents.ByPath(first) {
+		t.Fatal("an absolute path should focus the tab opened by relative path")
+	}
+}
 
 func TestOpeningCaseAliasReusesExistingTab(t *testing.T) {
 	for _, operation := range []string{"Open", "Save As"} {

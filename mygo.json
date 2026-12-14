@@ -5,8 +5,21 @@
   "icon": "resources/AppIcon.icon/Assets/Textend.png",
   "resources": ["LICENSE"],
   "resourcesExclude": ["AppIcon.icon"],
+  "fileAssociations": [
+    { "ext": ["txt"], "name": "Plain Text", "mimeType": "text/plain" }
+  ],
   "macos": {
-    "icon": "resources/AppIcon.icon"
+    "icon": "resources/AppIcon.icon",
+    "infoPlist": {
+      "CFBundleDocumentTypes": [
+        {
+          "CFBundleTypeName": "Plain Text",
+          "CFBundleTypeRole": "Editor",
+          "LSItemContentTypes": ["public.plain-text"],
+          "LSHandlerRank": "Alternate"
+        }
+      ]
+    }
   },
   "linux": {
     "webview": false,

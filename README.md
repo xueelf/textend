@@ -2,10 +2,7 @@
   <img src="./resources/AppIcon.icon/Assets/Textend.png" width="96" height="96" alt="">
   <h1>Textend</h1>
   <p>English | <a href="./README.zh.md">中文</a></p>
-  <p>
-    Textend is a lightweight text editor written in <a href="https://go.dev/">Go</a>
-    and built with <a href="https://github.com/egoist/mygo">MyGo</a>.
-  </p>
+  <p>A lightweight cross-platform text editor.</p>
 </div>
 
 ## Introduction
@@ -13,9 +10,11 @@
 > [!NOTE]
 > The extension system is under development.
 
-Textend uses a native UI with no WebView dependency. The core editor focuses on plain text editing, and extensions let you add features as needed.
+Textend focuses on plain text editing, uses a native UI, and runs without a WebView or a scripting runtime.
 
-If you use Textend to write code, you can install extensions for syntax highlighting and code completion. Install any language servers or runtimes that your extensions require separately. Textend does not bundle a JavaScript runtime such as Node.js.
+You can customize the editor with extensions, for example by enabling syntax highlighting for code, previewing Markdown documents, spell-checking text, or using the Language Server Protocol (LSP) for code completion and go-to-definition support.
+
+Neither the editor nor the extension system is tied to a specific runtime, so you can choose and install your own language servers and the runtimes they need.
 
 ## Download and installation
 
@@ -31,7 +30,7 @@ Visit [GitHub Releases][releases] for release notes and downloads for each versi
 - [Apple silicon][macos-arm64]
 - [Intel][macos-amd64]
 
-The macOS build uses an ad hoc signature and has not been notarized by Apple. If macOS blocks Textend on first launch, go to **System Settings → Privacy & Security**. Under **Security**, click **Open Anyway**, then click **Open** to confirm. [Apple’s instructions](https://support.apple.com/en-us/102445)
+The macOS build is signed ad hoc, without Apple notarization. If macOS blocks Textend on first launch, go to **System Settings → Privacy & Security**. Under **Security**, click **Open Anyway**, then click **Open** to confirm. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
 If Textend is in `/Applications`, you can also run these commands in Terminal.
 
@@ -48,32 +47,32 @@ Textend requires GTK 4.14 or later on Linux. The installer detects your processo
 curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/install.sh | sh
 ```
 
-To run Textend without installing it, download the [x64][linux-amd64] or [ARM64][linux-arm64] archive, extract it, and run `./textend`.
+To run the app without installing it, download the [x64][linux-amd64] or [ARM64][linux-arm64] archive. After extracting it, run `./textend`.
 
 ### Default editor
 
-Installing Textend leaves your default editor unchanged. To open a file once, drag it into the window or right-click it and choose **Open With → Textend**.
+Installation leaves your default editor unchanged. To open a file once, drag it into the window or choose **Open With → Textend** from the context menu.
 
-| System        | Set Textend as the default editor for `.txt` files                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Windows       | Open **Settings → Apps → Default apps**, search for `.txt`, and select Textend.                                                      |
-| macOS         | Select a `.txt` file in Finder and press `Cmd+I` to open **Get Info**. Under **Open with**, choose Textend and click **Change All**. |
-| Linux (GNOME) | Right-click a `.txt` file and choose **Properties → Open With**. Select Textend and click **Set as default**.                        |
+| System        | Set Textend as the default editor for `.txt` files                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows       | Open **Settings → Apps → Default apps**, search for `.txt`, and select Textend.                                                       |
+| macOS         | In Finder, select a `.txt` file and press `Cmd+I` to open **Get Info**. Under **Open with**, choose Textend and click **Change All**. |
+| Linux (GNOME) | Right-click a `.txt` file and choose **Properties → Open With**. Select Textend and click **Set as default**.                         |
 
 ## Getting started
 
-`Mod` is `Cmd` on macOS and `Ctrl` on Windows and Linux.
+On macOS, `Mod` means `Cmd`. On Windows and Linux, `Mod` means `Ctrl`.
 
 - `Mod+O` opens a file.
 - `Mod+S` saves the current file.
 - `Mod+,` opens the settings file.
 - `Mod+Shift+P` opens the command palette.
 
-## Development and Build
+## Development and build
 
 - [Go](https://go.dev/) 1.27.4+
 - [Bun](https://bun.com/) 1.4.4+ (only required for builds)
-- Xcode 26+ (macOS only, for the Icon Composer app icon)
+- Xcode 26+ (only for compiling the Icon Composer app icon on macOS)
 
 ### Local development
 
@@ -87,9 +86,9 @@ go tool mygo dev
 bun scripts/build.ts
 ```
 
-By default, the script builds Textend for your platform and writes the output to `build/<os>-<arch>/`.
+By default, the script builds the app for your platform and writes the output to `build/<os>-<arch>/`.
 
-You can specify a target platform, such as Windows x64.
+Build for a specific platform (Windows x64 in this example)
 
 ```sh
 bun scripts/build.ts windows/amd64
@@ -103,6 +102,7 @@ Creating a `.dmg` requires macOS. Building a Windows installer on macOS or Linux
   - [x] Tab context menu
   - [x] Tab drag-and-drop reordering
   - [x] File status indicators
+  - [x] Tab switching from the macOS Dock
 - [x] Editor
   - [x] External file change detection and reload
   - [ ] File comparison

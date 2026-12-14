@@ -2,10 +2,7 @@
   <img src="./resources/AppIcon.icon/Assets/Textend.png" width="96" height="96" alt="">
   <h1>Textend</h1>
   <p><a href="./README.md">English</a> | 中文</p>
-  <p>
-    Textend 是一款用 <a href="https://go.dev/">Go</a> 编写、基于
-    <a href="https://github.com/egoist/mygo">MyGo</a> 构建的轻量级文本编辑器。
-  </p>
+  <p>一款轻量级的跨平台文本编辑器。</p>
 </div>
 
 ## 介绍
@@ -13,13 +10,15 @@
 > [!NOTE]
 > 扩展系统正在开发中。
 
-Textend 使用原生 UI，不依赖 WebView。核心专注于纯文本编辑，并支持通过插件扩展的形式自定义添加功能。
+Textend 专注于纯文本编辑，采用原生 UI，不依赖 WebView 或脚本运行时。
 
-例如，编写代码时，可以安装扩展来启用语法高亮和代码补全。扩展所需的语言服务器和运行时由用户单独安装，编辑器本身不内置 Node.js 等 JavaScript 运行时。
+你可以通过安装扩展自定义编辑器功能，例如启用代码语法高亮、预览 Markdown 文档、检查拼写，或通过语言服务器协议（LSP）实现代码补全和定义跳转。
+
+编辑器和扩展系统都不绑定特定的运行时，你可以自行选择并安装语言服务器及其所需的运行时。
 
 ## 下载与安装
 
-在 [GitHub Releases][releases] 可以查看各版本的更新说明，并下载对应的安装包。下方按系统和处理器架构列出最新版的下载链接。
+[GitHub Releases][releases] 提供各版本的更新说明和安装包。下方按系统和处理器架构列出最新版的下载链接。
 
 ### Windows
 
@@ -31,7 +30,7 @@ Textend 使用原生 UI，不依赖 WebView。核心专注于纯文本编辑，�
 - [Apple 芯片版][macos-arm64]
 - [Intel 芯片版][macos-amd64]
 
-macOS 版使用 ad hoc 签名，未经 Apple 公证。首次打开时若被系统拦截，前往「系统设置」→「隐私与安全性」，在「安全性」一栏点按「仍要打开」，再点按「打开」确认。[Apple 操作说明](https://support.apple.com/zh-cn/102445)
+macOS 版使用 ad hoc 签名，未经 Apple 公证。首次打开时若被系统拦截，前往「系统设置」→「隐私与安全性」。在「安全性」一栏，点按「仍要打开」，再点按「打开」确认。[Apple 操作说明](https://support.apple.com/zh-cn/102445)
 
 Textend 位于 `/Applications` 时，也可在终端运行以下命令。
 
@@ -42,27 +41,27 @@ open /Applications/Textend.app
 
 ### Linux
 
-Linux 版需要 GTK 4.14 或更高版本。安装脚本会自动识别处理器架构，并将 Textend 添加到当前用户的应用菜单和「打开方式」中。
+Linux 版需要 GTK 4.14 或更高版本。安装脚本会自动识别处理器架构并将 Textend 添加到当前用户的应用菜单和「打开方式」中。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/install.sh | sh
 ```
 
-也可直接下载 [x64][linux-amd64] 或 [ARM64][linux-arm64] 压缩包，解压后运行 `./textend`。
+如需免安装运行，可下载 [x64][linux-amd64] 或 [ARM64][linux-arm64] 压缩包。解压后，运行 `./textend`。
 
 ### 默认打开方式
 
-安装 Textend 不会更改默认编辑器。要临时用 Textend 打开文件，可将文件拖入窗口，或右键单击文件，选择「打开方式」→「Textend」。
+安装不会更改默认编辑器。要临时打开文件，可将文件拖入窗口或通过右键菜单选择「打开方式」→「Textend」。
 
-| 系统           | 将 Textend 设为 `.txt` 文件的默认编辑器                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------- |
-| Windows        | 在「设置」→「应用」→「默认应用」中搜索 `.txt`，选择 Textend。                                       |
-| macOS          | 在访达中选中一个 `.txt` 文件，按 `Cmd+I` 显示简介。在「打开方式」中选择 Textend，点按「全部更改」。 |
-| Linux（GNOME） | 右键单击一个 `.txt` 文件，选择「属性」→「打开方式」，选中 Textend 并设为默认应用。                  |
+| 系统           | 将 Textend 设为 `.txt` 文件的默认编辑器                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| Windows        | 打开「设置」→「应用」→「默认应用」，搜索 `.txt`，选择 Textend。                                          |
+| macOS          | 在访达中，选中一个 `.txt` 文件并按 `Cmd+I` 显示简介。在「打开方式」中，选择 Textend 并点按「全部更改」。 |
+| Linux（GNOME） | 右键单击一个 `.txt` 文件并选择「属性」→「打开方式」。选中 Textend 并设为默认应用。                       |
 
 ## 快速上手
 
-`Mod` 在 macOS 上表示 `Cmd`，在 Windows 和 Linux 上表示 `Ctrl`。
+在 macOS 上，`Mod` 表示 `Cmd`。在 Windows 和 Linux 上，`Mod` 表示 `Ctrl`。
 
 - `Mod+O` 打开文件。
 - `Mod+S` 保存文件。
@@ -87,7 +86,7 @@ go tool mygo dev
 bun scripts/build.ts
 ```
 
-默认构建当前平台的应用，产物位于 `build/<os>-<arch>/`。
+默认情况下，脚本会构建当前平台的应用并将产物写入 `build/<os>-<arch>/`。
 
 指定目标平台（以 Windows x64 为例）
 
@@ -95,7 +94,7 @@ bun scripts/build.ts
 bun scripts/build.ts windows/amd64
 ```
 
-生成 `.dmg` 需要 macOS。交叉构建 Windows 安装程序需要 [NSIS](https://nsis.sourceforge.io/)。
+生成 `.dmg` 需要 macOS。在 macOS 或 Linux 上构建 Windows 安装程序需要 [NSIS](https://nsis.sourceforge.io/)。
 
 ## 路线图
 
@@ -103,6 +102,7 @@ bun scripts/build.ts windows/amd64
   - [x] 标签页右键菜单
   - [x] 标签页拖拽排序
   - [x] 文件状态标记
+  - [x] 通过 macOS Dock 切换标签页
 - [x] 编辑区
   - [x] 文件变更检测与重载
   - [ ] 文件对比

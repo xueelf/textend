@@ -44,12 +44,9 @@ func (a *App) closeOtherTabs(win *mygo.Window, target *document.Document) error 
 	if target == nil {
 		return nil
 	}
-	var toClose []*document.Document
-	for _, doc := range a.documents.Documents() {
-		if doc != target {
-			toClose = append(toClose, doc)
-		}
-	}
+	toClose := slices.DeleteFunc(a.documents.Documents(), func(doc *document.Document) bool {
+		return doc == target
+	})
 	return a.closeTabBatch(win, toClose)
 }
 

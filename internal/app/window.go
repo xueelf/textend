@@ -18,7 +18,12 @@ func (a *App) createWindow() {
 		MinWidth:  600,
 		MinHeight: 400,
 		StateKey:  "main",
-		Content:   ui.View(a.View),
+		Content: ui.View(func() {
+			a.View()
+			if runtime.GOOS == "darwin" {
+				a.watchDockTabs()
+			}
+		}),
 	})
 	a.updateTitle()
 	a.window.OnClose(func(e *mygo.CloseEvent) {

@@ -10,6 +10,32 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// TestDockTabs 验证菜单跟随侧栏顺序，区分未命名草稿并标记活动标签。
+func TestDockTabs(t *testing.T) {
+	a, _ := newTestApp(t)
+	if a.dockMenu() != nil {
+		t.Fatal("a single tab should use the system window item")
+	}
+	a.openFiles("", writeTestFile(t, t.TempDir(), "notes.txt"))
+	file := a.documents.Active()
+	if err := a.newFile(nil); err != nil {
+		t.Fatal(err)
+	}
+	a.documents.Active().Editor.Buffer.Set("draft")
+	if err := a.newFile(nil); err != nil {
+		t.Fatal(err)
+	}
+	a.documents.Reorder([]int{0}, 3)
+	items := a.dockMenu().Items()
+	if len(items) != 3 || items[0].Label != "Untitled 1 *" || items[1].Label != "Untitled 2" ||
+		items[2].Label != "notes.txt" || items[2].ToolTip != file.Path {
+		t.Fatalf("unexpected Dock menu: %+v", items)
+	}
+	if items[0].Checked || !items[1].Checked || items[2].Checked {
+		t.Fatal("expected only the active tab to be checked")
+	}
+}
+
 func TestLastBlankTabLifecycle(t *testing.T) {
 	a, d := newTestApp(t)
 	tt := ui.NewTester(a.View, 900, 600)

@@ -50,6 +50,16 @@ curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/insta
 
 也可直接下载 [x64][linux-amd64] 或 [ARM64][linux-arm64] 压缩包，解压后运行 `./textend`。
 
+### 默认打开方式
+
+安装 Textend 不会更改默认编辑器。要临时用 Textend 打开文件，可将文件拖入窗口，或右键单击文件，选择「打开方式」→「Textend」。
+
+| 系统           | 将 Textend 设为 `.txt` 文件的默认编辑器                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| Windows        | 在「设置」→「应用」→「默认应用」中搜索 `.txt`，选择 Textend。                                       |
+| macOS          | 在访达中选中一个 `.txt` 文件，按 `Cmd+I` 显示简介。在「打开方式」中选择 Textend，点按「全部更改」。 |
+| Linux（GNOME） | 右键单击一个 `.txt` 文件，选择「属性」→「打开方式」，选中 Textend 并设为默认应用。                  |
+
 ## 快速上手
 
 `Mod` 在 macOS 上表示 `Cmd`，在 Windows 和 Linux 上表示 `Ctrl`。

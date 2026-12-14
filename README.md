@@ -50,6 +50,16 @@ curl -fsSL https://raw.githubusercontent.com/xueelf/textend/master/scripts/insta
 
 To run Textend without installing it, download the [x64][linux-amd64] or [ARM64][linux-arm64] archive, extract it, and run `./textend`.
 
+### Default editor
+
+Installing Textend leaves your default editor unchanged. To open a file once, drag it into the window or right-click it and choose **Open With → Textend**.
+
+| System        | Set Textend as the default editor for `.txt` files                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Windows       | Open **Settings → Apps → Default apps**, search for `.txt`, and select Textend.                                                      |
+| macOS         | Select a `.txt` file in Finder and press `Cmd+I` to open **Get Info**. Under **Open with**, choose Textend and click **Change All**. |
+| Linux (GNOME) | Right-click a `.txt` file and choose **Properties → Open With**. Select Textend and click **Set as default**.                        |
+
 ## Getting started
 
 `Mod` is `Cmd` on macOS and `Ctrl` on Windows and Linux.

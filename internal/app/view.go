@@ -23,14 +23,7 @@ func (a *App) View() {
 		a.openFiles("", paths...)
 	})
 	row.Children(func() {
-		a.tabSidebar().Style(style.Order(func() int {
-			a.documentRevision.Get()
-			_, position := a.tabSidebarConfig()
-			if position == "right" {
-				return 1
-			}
-			return 0
-		}))
+		a.tabSidebar()
 		a.mainColumn()
 	})
 }

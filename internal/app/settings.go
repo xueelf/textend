@@ -148,12 +148,6 @@ func (a *App) openSettings(win *mygo.Window) error {
 	return a.openDocument(win, path, "Could not Open Settings")
 }
 
-// tabSidebarConfig 返回已验证的侧栏宽度和位置。
-func (a *App) tabSidebarConfig() (width float32, position string) {
-	tabs := a.settings.Current().Tabs
-	return float32(tabs.Width), tabs.Position
-}
-
 // lineNumbers 把设置值映射到 MyGo 的行号模式。
 func lineNumbers(value string) editor.LineNumbers {
 	switch value {
